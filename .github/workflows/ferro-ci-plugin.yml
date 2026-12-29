@@ -137,6 +137,13 @@ jobs:
           echo "FERRO_BIN=/tmp/ferro" >> "$GITHUB_ENV"
           echo "/tmp" >> "$GITHUB_PATH"
           /tmp/ferro --version
+      - name: Run prebuild hook
+        if: inputs.prebuild != ''
+        env:
+          PREBUILD: ${{ inputs.prebuild }}
+        run: |
+          set -euo pipefail
+          sh -c "$PREBUILD"
       - name: Check and test Ferro project
         if: inputs.run-ferro-tests
         run: |
@@ -146,11 +153,9 @@ jobs:
       - name: Build, test, and strict-validate plugin
         env:
           PLUGIN_PATH: ${{ inputs.plugin-path }}
-          PREBUILD: ${{ inputs.prebuild }}
           CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
         run: |
           set -euo pipefail
-          if [ -n "$PREBUILD" ]; then sh -c "$PREBUILD"; fi
           BUILD_CMD="$(jq -r '.build // ""' "$PLUGIN_PATH/vendor.json")"
           TEST_CMD="$(jq -r '.test // ""' "$PLUGIN_PATH/vendor.json")"
           if [ -n "$BUILD_CMD" ]; then (cd "$PLUGIN_PATH" && sh -c "$BUILD_CMD"); fi

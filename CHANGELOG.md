@@ -2,6 +2,12 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.0.1] - 2026-12-29
+
+### Fixed
+- `ferro-ci-compiler.yml`: fall back to downloading the pinned `seed-version` release binary (default `0.2.0`) when `./ferro/target/release/ferro` is absent (since `target/` is gitignored).
+- `ferro-ci-plugin.yml`: run `inputs.prebuild` after installing the Ferro toolchain and before `ferro check`/`ferro test` so test suites depending on compiled CLI binaries pass cleanly.
+
 ## [1.0.0] - 2026-12-29
 
 ### Added

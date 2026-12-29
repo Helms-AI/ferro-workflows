@@ -3,6 +3,10 @@ name: ferro-ci-compiler
 on:
   workflow_call:
     inputs:
+      seed-version:
+        description: Pinned Helms-AI/ferro release seed version used when ./ferro/target/release/ferro is absent
+        type: string
+        default: "0.2.0"
       check-rulebook:
         description: Run node .rules/sync.mjs --check when present
         type: boolean
@@ -68,12 +72,17 @@ jobs:
             node .rules/sync.mjs --check
           fi
       - name: 3-stage self-hosting fixed point & ratchets
+        env:
+          SEED_VERSION: ${{ inputs.seed-version }}
         run: |
           set -euo pipefail
           FERRO_SEED="./ferro/target/release/ferro"
           if [ ! -x "$FERRO_SEED" ]; then
-            echo "::error::Missing committed seed binary at $FERRO_SEED"
-            exit 1
+            echo "Downloading seed binary ferro v${SEED_VERSION} (macos-arm64)..."
+            mkdir -p /tmp/ferro-seed
+            curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${SEED_VERSION}/ferro-v${SEED_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp/ferro-seed
+            chmod +x /tmp/ferro-seed/ferro
+            FERRO_SEED="/tmp/ferro-seed/ferro"
           fi
           "$FERRO_SEED" --version
           "$FERRO_SEED" build ferro/compiler/drive -o /tmp/ferro-stage1
