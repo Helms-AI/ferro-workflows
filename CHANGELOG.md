@@ -2,6 +2,11 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.0.3] - 2026-12-29
+
+### Fixed
+- `ferro-ci-plugin.yml` and `ferro-ci-desktop.yml`: accept inherited org secret `HELMS_MARKETPLACE_APP_PRIVATE_KEY` alongside explicit `app-private-key` so thin callers using `secrets: inherit` automatically authenticate to `Helms-AI/ferro-marketplace`.
+
 ## [1.0.2] - 2026-12-29
 
 ### Added

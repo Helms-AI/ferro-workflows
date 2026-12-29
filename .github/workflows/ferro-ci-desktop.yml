@@ -27,6 +27,9 @@ on:
       app-private-key:
         description: Private key for the marketplace publisher GitHub App
         required: false
+      HELMS_MARKETPLACE_APP_PRIVATE_KEY:
+        description: Inherited org secret name for the marketplace publisher GitHub App
+        required: false
       marketplace-token:
         description: Optional fallback token scoped to the marketplace repo
         required: false
@@ -163,7 +166,7 @@ jobs:
     concurrency: ferro-desktop-marketplace
     runs-on: macos-15
     env:
-      HAS_APP_KEY: ${{ secrets.app-private-key != '' }}
+      HAS_APP_KEY: ${{ (secrets.app-private-key || secrets.HELMS_MARKETPLACE_APP_PRIVATE_KEY) != '' }}
       HAS_TOKEN: ${{ secrets.marketplace-token != '' }}
       MARKETPLACE: ${{ inputs.marketplace }}
       PLUGIN_PATH: ${{ inputs.plugin-path }}
@@ -189,7 +192,7 @@ jobs:
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
           client-id: ${{ inputs.app-client-id }}
-          private-key: ${{ secrets.app-private-key }}
+          private-key: ${{ secrets.app-private-key || secrets.HELMS_MARKETPLACE_APP_PRIVATE_KEY }}
           owner: ${{ steps.target.outputs.owner }}
           repositories: ${{ steps.target.outputs.repo }}
           permission-contents: write
