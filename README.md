@@ -18,7 +18,7 @@ permissions:
   packages: read
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.0.1
     with:
       ferro-version: "0.2.0"
       plugin-path: plugin
@@ -26,7 +26,9 @@ jobs:
     secrets: inherit
 ```
 
-## Available Reusable Workflows (`@v1`)
+## Available Reusable Workflows (`@v1.0.1` — Immutable SemVer Pins)
+
+Callers pin immutable SemVer tags (`@v1.0.1`, never force-moved floating tags) for reproducible CI, supply-chain safety, and compliance with `ferro-git-safety`.
 
 | Workflow | Profile | Purpose |
 | :--- | :--- | :--- |

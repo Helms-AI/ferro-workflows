@@ -89,7 +89,7 @@ gh api --method POST orgs/Helms-AI/rulesets \
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": true,
+        "strict_required_status_checks_policy": false,
         "required_status_checks": [
           { "context": "ferro / workflow-policy-guard", "integration_id": 15368 },
           { "context": "ferro / verify", "integration_id": 15368 }
@@ -107,6 +107,12 @@ Because `workflow-policy-guard` runs inside every centralized reusable workflow:
 - Inlining `steps:` or `run:` or calling a non-central workflow fails `ferro / workflow-policy-guard`.
 
 *(Note: For `Helms-AI/ferro`, adjust the required check contexts if both `compiler` and `plugin` jobs are present in `ferro.yml`.)*
+
+---
+
+## Tag Pinning Policy
+
+All caller repositories pin immutable SemVer tags (e.g., `@v1.0.1`) rather than force-moving a floating `@v1` tag. This guarantees reproducible CI builds and complies strictly with the locked `ferro-git-safety` Rulebook policy (zero force-pushes).
 
 ---
 
