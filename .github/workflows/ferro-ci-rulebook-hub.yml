@@ -1,0 +1,76 @@
+name: ferro-ci-rulebook-hub
+
+on:
+  workflow_call:
+    inputs:
+      workflows-ref:
+        description: Ref of Helms-AI/ferro-workflows for policy guard
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-policy-guard:
+    name: workflow-policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: _caller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Helms-AI/ferro-workflows
+          ref: ${{ inputs.workflows-ref }}
+          path: _workflows
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile hub --json
+
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Validate rulebook-hub manifest, packs, rules, and policies
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const hub = JSON.parse(fs.readFileSync("rulebook-hub.json", "utf8"));
+            if (!hub.name || !Array.isArray(hub.requiredPacks)) {
+              throw new Error("rulebook-hub.json missing name or requiredPacks");
+            }
+            for (const f of fs.readdirSync("packs").filter((x) => x.endsWith(".json"))) {
+              const pack = JSON.parse(fs.readFileSync(path.join("packs", f), "utf8"));
+              if (!pack.name || !Array.isArray(pack.rules)) {
+                throw new Error("Invalid pack: " + f);
+              }
+              for (const r of pack.rules) {
+                const rp = path.join("rules", r);
+                if (!fs.existsSync(rp)) throw new Error(`Pack ${f} references missing rule ${rp}`);
+              }
+              for (const pol of pack.policies ?? []) {
+                const pp = path.join("policies", pol);
+                if (!fs.existsSync(pp)) throw new Error(`Pack ${f} references missing policy ${pp}`);
+              }
+            }
+            if (fs.existsSync("policies")) {
+              for (const f of fs.readdirSync("policies").filter((x) => x.endsWith(".json"))) {
+                const pol = JSON.parse(fs.readFileSync(path.join("policies", f), "utf8"));
+                if (!pol.id || !Array.isArray(pol.rules)) {
+                  throw new Error("Invalid policy: " + f);
+                }
+              }
+            }
+            console.log("ferro-rulebook-hub validation: OK");
+          '

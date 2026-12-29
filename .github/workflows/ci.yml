@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run policy guard unit tests
+        run: node --test test/*.test.mjs
+      - name: Self-check central workflows directory
+        run: node scripts/workflow-policy-guard.mjs --dir .github/workflows --central-repo --json

@@ -1,0 +1,256 @@
+name: ferro-ci-desktop
+
+on:
+  workflow_call:
+    inputs:
+      marketplace:
+        description: Target Ferro marketplace repository
+        type: string
+        default: Helms-AI/ferro-marketplace
+      plugin-path:
+        description: Path to plugin directory inside ferro-desktop
+        type: string
+        default: plugin
+      app-client-id:
+        description: GitHub App client ID for Helms-AI/ferro-marketplace publisher
+        type: string
+        default: Iv23liEkKfttVocqufEl
+      claude-code-version:
+        description: Claude Code CLI version used for strict validation
+        type: string
+        default: "2.1.339"
+      workflows-ref:
+        description: Ref of Helms-AI/ferro-workflows for policy guard
+        type: string
+        default: v1
+    secrets:
+      app-private-key:
+        description: Private key for the marketplace publisher GitHub App
+        required: false
+      marketplace-token:
+        description: Optional fallback token scoped to the marketplace repo
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+jobs:
+  workflow-policy-guard:
+    name: workflow-policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: _caller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Helms-AI/ferro-workflows
+          ref: ${{ inputs.workflows-ref }}
+          path: _workflows
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile desktop --json
+
+  windows-object:
+    name: windows-object
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh ci/ferro-macos.sh
+      - run: .build/release/ferro build --target windows-x86_64 --plugger plugger.lock providers/windows -o .build/desktop.obj
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-object
+          path: .build/desktop.obj
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    name: windows
+    needs: windows-object
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-object
+          path: .build
+      - run: ./ci/link-windows.ps1
+      - run: ./ci/test-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: plugin/runtime/ferro-desktop-windows-x86_64.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: linux
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run ci/test_linux.py against the packaged Linux runtime
+        run: sh ci/linux-package.sh
+      - name: Exercise Firefox ESR links and buttons in an offline X11 session
+        run: sh ci/test-firefox.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64
+          path: .build/linux-artifact/ferro-desktop-linux-aarch64
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: verify
+    needs: [linux, windows]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-aarch64
+          path: .build/linux-artifact
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x86_64
+          path: .build/windows-artifact
+      - run: sh ci/build-plugin.sh
+      - run: python3 -B ci/test_plugin.py
+      - run: python3 -B ci/test_embedded_inventory.py -k test_arguments
+      - run: python3 -B ci/test_inventory.py
+      - run: python3 -B ci/test_display_capture.py
+      - name: Check CLI help against live MCP schemas
+        run: |
+          cp plugin/runtime/ferro-desktop-macos-arm64 .build/ferro-desktop
+          python3 -B ci/test_cua_sdk.py
+          python3 -B ci/test_status.py -k test_client
+          python3 -B ci/test_status_denied.py
+          python3 -B ci/test_snapshot_abi.py -k test_arguments
+          python3 -B ci/test_wait_abi.py -k test_arguments
+          python3 -B ci/test_action_abi.py -k test_arguments
+          python3 -B -m unittest discover -s tests -p test_conditions.py -k WaitProtocol
+          python3 -B -m unittest discover -s tests -p test_interop.py -k test_wait_duration_and_schema -k test_wait_invalid_combinations
+          python3 -B -m unittest discover -s tests -p test_snapshot_surfaces.py -k SnapshotSurfaceProtocol
+          python3 -B ci/test_surface_inventory.py -k test_arguments
+          python3 -B -m unittest discover -s tests -p test_surfaces.py -k SurfaceProtocol
+          python3 -B -m unittest discover -s tests -p test_status.py -k test_health
+          python3 -B -m unittest discover -s tests -p test_shapes.py -k ShapeProtocol
+          python3 -B -m unittest discover -s tests -p test_help.py
+          python3 -B -m unittest discover -s tests -p test_disclosure.py -k DisclosureProtocol
+          python3 -B -m unittest discover -s tests -p test_feedback.py -k requires_host_opt_in
+      - name: Verify transport without desktop permissions
+        run: |
+          python3 -B -m unittest discover -s tests -p test_interop.py -k version -k empty_window_scope -k discovery -k requests -k routing -k choice_tools -k cua_window
+
+  vendor:
+    name: vendor
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    concurrency: ferro-desktop-marketplace
+    runs-on: macos-15
+    env:
+      HAS_APP_KEY: ${{ secrets.app-private-key != '' }}
+      HAS_TOKEN: ${{ secrets.marketplace-token != '' }}
+      MARKETPLACE: ${{ inputs.marketplace }}
+      PLUGIN_PATH: ${{ inputs.plugin-path }}
+    steps:
+      - name: Resolve marketplace destination
+        id: target
+        run: |
+          case "$MARKETPLACE" in
+            Helms-AI/ferro-marketplace) ;;
+            *) echo "::error::Disallowed Ferro marketplace destination: $MARKETPLACE"; exit 1 ;;
+          esac
+          if [[ "$HAS_APP_KEY" != true && "$HAS_TOKEN" != true ]]; then
+            echo "::error::Missing publisher credentials for $MARKETPLACE"
+            exit 1
+          fi
+          {
+            echo "owner=${MARKETPLACE%/*}"
+            echo "repo=${MARKETPLACE#*/}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Mint short-lived marketplace token
+        id: app
+        if: env.HAS_APP_KEY == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ steps.target.outputs.owner }}
+          repositories: ${{ steps.target.outputs.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@v4
+        with:
+          path: _source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.marketplace }}
+          token: ${{ steps.app.outputs.token || secrets.marketplace-token }}
+          path: _marketplace
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Plan vendor
+        id: plan
+        run: |
+          node _marketplace/scripts/vendor.mjs plan --source "_source/$PLUGIN_PATH" --marketplace _marketplace | tee -a "$GITHUB_OUTPUT"
+      - name: Check existing vendor PR branch
+        id: open
+        if: steps.plan.outputs.action == 'vendor'
+        run: |
+          branch="vendor/${{ steps.plan.outputs.name }}-${{ steps.plan.outputs.version }}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if git -C _marketplace ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; skipping."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download tested artifacts and install validator
+        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
+        working-directory: _source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name linux-aarch64 --dir .build/linux-artifact
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-x86_64 --dir .build/windows-artifact
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+      - name: Vendor plugin and open pull request
+        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.marketplace-token }}
+          NAME: ${{ steps.plan.outputs.name }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+          TYPE: ${{ steps.plan.outputs.type }}
+          BRANCH: ${{ steps.open.outputs.branch }}
+        run: |
+          set -euo pipefail
+          cd _marketplace
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$BRANCH"
+          node scripts/vendor.mjs vendor --source "../_source/$PLUGIN_PATH" --marketplace . --sha "$GITHUB_SHA"
+          git add -A
+          title="$TYPE: deploy $NAME $VERSION"
+          from="${PREVIOUS:-nothing}"
+          body="Vendors $NAME $VERSION (was $from) from $GITHUB_REPOSITORY@${GITHUB_SHA::7}, built, tested and strict-validated by $GITHUB_REPOSITORY CI ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          git commit -q -m "$title" -m "$body"
+          git push -q origin "$BRANCH"
+          gh pr create --repo "$MARKETPLACE" --head "$BRANCH" --title "$title" --body "$body"

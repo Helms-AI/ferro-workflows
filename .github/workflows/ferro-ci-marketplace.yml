@@ -1,0 +1,113 @@
+name: ferro-ci-marketplace
+
+on:
+  workflow_call:
+    inputs:
+      claude-code-version:
+        description: Claude Code CLI version used for strict validation
+        type: string
+        default: "2.1.339"
+      workflows-ref:
+        description: Ref of Helms-AI/ferro-workflows for policy guard
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-policy-guard:
+    name: workflow-policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: _caller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Helms-AI/ferro-workflows
+          ref: ${{ inputs.workflows-ref }}
+          path: _workflows
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile marketplace --json
+
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run marketplace unit tests
+        run: node --test test/vendor.test.mjs
+      - name: Verify catalog parity & vendored markers
+        run: node scripts/vendor.mjs verify-catalog --marketplace .
+      - name: Reject manual edits inside vendored plugins without .vendored-from update
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed_plugins="$(git diff --name-only "$BASE_SHA"...HEAD -- plugins/ | cut -d/ -f1-2 | sort -u)"
+          for p in $changed_plugins; do
+            if [ -f "$p/.vendored-from" ]; then
+              if ! git diff --name-only "$BASE_SHA"...HEAD -- "$p/.vendored-from" | grep -q .; then
+                echo "::error::$p is vendored and cannot be edited without updating $p/.vendored-from via automated vendoring"
+                exit 1
+              fi
+            fi
+          done
+      - name: Strictly validate catalog and all plugins
+        env:
+          CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
+        run: |
+          set -euo pipefail
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          claude plugin validate --strict .claude-plugin/marketplace.json
+          for plugin in plugins/*/; do
+            if [ -d "$plugin" ]; then
+              claude plugin validate --strict "$plugin"
+            fi
+          done
+      - name: Scan git history with gitleaks
+        run: |
+          set -euo pipefail
+          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks git . --redact --no-banner
+
+  release:
+    name: release
+    needs: [workflow-policy-guard, verify]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Release if releasable commits merged
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
+          range=${last:+$last..}HEAD
+          if git log --format=%s "$range" | grep -qE '^(feat|fix|perf|revert)(\(.+\))?!?:|BREAKING CHANGE'; then
+            node scripts/bump.mjs
+          else
+            echo "Nothing releasable since ${last:-the first commit}."
+          fi

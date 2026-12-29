@@ -1,0 +1,265 @@
+name: ferro-ci-plugin
+
+on:
+  workflow_call:
+    inputs:
+      ferro-version:
+        description: Pinned Helms-AI/ferro release version (without leading v)
+        type: string
+        default: "0.2.0"
+      plugin-path:
+        description: Directory containing .claude-plugin/plugin.json and vendor.json
+        type: string
+        default: plugin
+      marketplace:
+        description: Target marketplace repository
+        type: string
+        default: Helms-AI/ferro-marketplace
+      prebuild:
+        description: Optional shell command run at repo root before vendor build
+        type: string
+        default: ""
+      pure-ferro-dirs:
+        description: Optional space-separated directories restricted strictly to *.ferro files
+        type: string
+        default: ""
+      version-file:
+        description: Optional .ferro source file that must declare VERSION string
+        type: string
+        default: ""
+      run-ferro-tests:
+        description: Run ferro check --json . and ferro test .
+        type: boolean
+        default: true
+      vendor-on-main:
+        description: Automatically open a vendoring PR on push to main
+        type: boolean
+        default: true
+      runs-on:
+        description: Runner JSON expression for build/verify/vendor jobs
+        type: string
+        default: '"macos-15"'
+      app-client-id:
+        description: GitHub App client ID for Helms-AI/ferro-marketplace publisher
+        type: string
+        default: Iv23liEkKfttVocqufEl
+      claude-code-version:
+        description: Claude Code CLI version used for strict validation
+        type: string
+        default: "2.1.339"
+      workflows-ref:
+        description: Ref of Helms-AI/ferro-workflows for policy guard
+        type: string
+        default: v1
+    secrets:
+      app-private-key:
+        description: Private key for the marketplace publisher GitHub App
+        required: false
+      marketplace-token:
+        description: Optional fallback token scoped to the marketplace repo
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  workflow-policy-guard:
+    name: workflow-policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: _caller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Helms-AI/ferro-workflows
+          ref: ${{ inputs.workflows-ref }}
+          path: _workflows
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile plugin --json
+
+  verify:
+    name: verify
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify SemVer parity
+        if: inputs.version-file != ''
+        env:
+          VERSION_FILE: ${{ inputs.version-file }}
+        run: |
+          set -euo pipefail
+          if [ -f VERSION ]; then
+            VER="$(tr -d '[:space:]' < VERSION)"
+            echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+            grep -Fq "\"$VER\"" "$VERSION_FILE"
+            if [ -f CHANGELOG.md ]; then
+              grep -Fq "## [$VER]" CHANGELOG.md
+            fi
+          fi
+      - name: Verify 100% Pure Ferro
+        if: inputs.pure-ferro-dirs != ''
+        env:
+          DIRS: ${{ inputs.pure-ferro-dirs }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          non_ferro="$(find $DIRS -type f ! -name '*.ferro' 2>/dev/null || true)"
+          if [ -n "$non_ferro" ]; then
+            echo "::error::Non-Ferro files found in pure-Ferro directories:"
+            echo "$non_ferro"
+            exit 1
+          fi
+      - name: Check Rulebook projections
+        run: |
+          set -euo pipefail
+          if [ -f .rules/sync.mjs ]; then
+            node .rules/sync.mjs --check
+          fi
+      - name: Install Ferro toolchain
+        if: inputs.run-ferro-tests
+        env:
+          FERRO_VERSION: ${{ inputs.ferro-version }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp
+          chmod +x /tmp/ferro
+          echo "FERRO_BIN=/tmp/ferro" >> "$GITHUB_ENV"
+          echo "/tmp" >> "$GITHUB_PATH"
+          /tmp/ferro --version
+      - name: Check and test Ferro project
+        if: inputs.run-ferro-tests
+        run: |
+          set -euo pipefail
+          ferro check --json .
+          ferro test .
+      - name: Build, test, and strict-validate plugin
+        env:
+          PLUGIN_PATH: ${{ inputs.plugin-path }}
+          PREBUILD: ${{ inputs.prebuild }}
+          CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PREBUILD" ]; then sh -c "$PREBUILD"; fi
+          BUILD_CMD="$(jq -r '.build // ""' "$PLUGIN_PATH/vendor.json")"
+          TEST_CMD="$(jq -r '.test // ""' "$PLUGIN_PATH/vendor.json")"
+          if [ -n "$BUILD_CMD" ]; then (cd "$PLUGIN_PATH" && sh -c "$BUILD_CMD"); fi
+          if [ -n "$TEST_CMD" ]; then (cd "$PLUGIN_PATH" && sh -c "$TEST_CMD"); fi
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          claude plugin validate --strict "$PLUGIN_PATH"
+
+  vendor:
+    name: vendor
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && inputs.vendor-on-main
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    env:
+      HAS_APP_KEY: ${{ secrets.app-private-key != '' }}
+      HAS_TOKEN: ${{ secrets.marketplace-token != '' }}
+      MARKETPLACE: ${{ inputs.marketplace }}
+      PLUGIN_PATH: ${{ inputs.plugin-path }}
+    steps:
+      - name: Resolve marketplace destination
+        id: target
+        run: |
+          case "$MARKETPLACE" in
+            Helms-AI/ferro-marketplace) ;;
+            *) echo "::error::Disallowed Ferro marketplace destination: $MARKETPLACE"; exit 1 ;;
+          esac
+          if [[ "$HAS_APP_KEY" != true && "$HAS_TOKEN" != true ]]; then
+            echo "::error::Missing publisher credentials (app-private-key or marketplace-token) for $MARKETPLACE"
+            exit 1
+          fi
+          {
+            echo "owner=${MARKETPLACE%/*}"
+            echo "repo=${MARKETPLACE#*/}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Mint short-lived marketplace token
+        id: app
+        if: env.HAS_APP_KEY == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ steps.target.outputs.owner }}
+          repositories: ${{ steps.target.outputs.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@v4
+        with:
+          path: _source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.marketplace }}
+          token: ${{ steps.app.outputs.token || secrets.marketplace-token }}
+          path: _marketplace
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Plan vendor
+        id: plan
+        run: |
+          node _marketplace/scripts/vendor.mjs plan --source "_source/$PLUGIN_PATH" --marketplace _marketplace | tee -a "$GITHUB_OUTPUT"
+      - name: Check existing vendor PR branch
+        id: open
+        if: steps.plan.outputs.action == 'vendor'
+        run: |
+          branch="vendor/${{ steps.plan.outputs.name }}-${{ steps.plan.outputs.version }}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if git -C _marketplace ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; skipping."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install Ferro toolchain and validator
+        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
+        env:
+          FERRO_VERSION: ${{ inputs.ferro-version }}
+          RUN_FERRO_TESTS: ${{ inputs.run-ferro-tests }}
+          PREBUILD: ${{ inputs.prebuild }}
+          CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
+        working-directory: _source
+        run: |
+          set -euo pipefail
+          if [ "$RUN_FERRO_TESTS" = "true" ]; then
+            curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp
+            chmod +x /tmp/ferro
+            echo "FERRO_BIN=/tmp/ferro" >> "$GITHUB_ENV"
+            echo "/tmp" >> "$GITHUB_PATH"
+          fi
+          if [ -n "$PREBUILD" ]; then sh -c "$PREBUILD"; fi
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+      - name: Vendor plugin and open pull request
+        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.marketplace-token }}
+          NAME: ${{ steps.plan.outputs.name }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+          TYPE: ${{ steps.plan.outputs.type }}
+          BRANCH: ${{ steps.open.outputs.branch }}
+        run: |
+          set -euo pipefail
+          cd _marketplace
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$BRANCH"
+          node scripts/vendor.mjs vendor --source "../_source/$PLUGIN_PATH" --marketplace . --sha "$GITHUB_SHA"
+          git add -A
+          title="$TYPE: deploy $NAME $VERSION"
+          from="${PREVIOUS:-nothing}"
+          body="Vendors $NAME $VERSION (was $from) from $GITHUB_REPOSITORY@${GITHUB_SHA::7}, built, tested and strict-validated by $GITHUB_REPOSITORY CI ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          git commit -q -m "$title" -m "$body"
+          git push -q origin "$BRANCH"
+          gh pr create --repo "$MARKETPLACE" --head "$BRANCH" --title "$title" --body "$body"

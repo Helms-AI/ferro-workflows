@@ -1,0 +1,124 @@
+name: ferro-ci-lib
+
+on:
+  workflow_call:
+    inputs:
+      ferro-version:
+        description: Pinned Helms-AI/ferro release version (without leading v)
+        type: string
+        default: "0.2.0"
+      version-file:
+        description: Optional .ferro source file that must declare the VERSION string
+        type: string
+        default: ""
+      pure-ferro-dirs:
+        description: Space-separated directories restricted strictly to *.ferro files
+        type: string
+        default: "src tests"
+      build-cmd:
+        description: Optional build command run after ferro test
+        type: string
+        default: ""
+      smoke-cmd:
+        description: Optional smoke-test command run after build-cmd
+        type: string
+        default: ""
+      check-rulebook:
+        description: Run node .rules/sync.mjs --check when present
+        type: boolean
+        default: true
+      workflows-ref:
+        description: Ref of Helms-AI/ferro-workflows for policy guard
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-policy-guard:
+    name: workflow-policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: _caller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Helms-AI/ferro-workflows
+          ref: ${{ inputs.workflows-ref }}
+          path: _workflows
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile lib --json
+
+  verify:
+    name: verify
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify SemVer parity
+        if: inputs.version-file != ''
+        env:
+          VERSION_FILE: ${{ inputs.version-file }}
+        run: |
+          set -euo pipefail
+          if [ -f VERSION ]; then
+            VER="$(tr -d '[:space:]' < VERSION)"
+            echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+            grep -Fq "\"$VER\"" "$VERSION_FILE"
+            if [ -f CHANGELOG.md ]; then
+              grep -Fq "## [$VER]" CHANGELOG.md
+            fi
+          fi
+      - name: Verify 100% Pure Ferro
+        if: inputs.pure-ferro-dirs != ''
+        env:
+          DIRS: ${{ inputs.pure-ferro-dirs }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          non_ferro="$(find $DIRS -type f ! -name '*.ferro' 2>/dev/null || true)"
+          if [ -n "$non_ferro" ]; then
+            echo "::error::Non-Ferro files found in pure-Ferro directories:"
+            echo "$non_ferro"
+            exit 1
+          fi
+      - name: Check Rulebook projections
+        if: inputs.check-rulebook
+        run: |
+          set -euo pipefail
+          if [ -f .rules/sync.mjs ]; then
+            node .rules/sync.mjs --check
+          fi
+      - name: Install Ferro toolchain
+        env:
+          FERRO_VERSION: ${{ inputs.ferro-version }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp
+          chmod +x /tmp/ferro
+          /tmp/ferro --version
+      - name: Check, test, and smoke-verify
+        env:
+          FERRO_BIN: /tmp/ferro
+          BUILD_CMD: ${{ inputs.build-cmd }}
+          SMOKE_CMD: ${{ inputs.smoke-cmd }}
+        run: |
+          set -euo pipefail
+          /tmp/ferro check --json .
+          /tmp/ferro test .
+          if [ -n "$BUILD_CMD" ]; then
+            sh -c "$BUILD_CMD"
+          fi
+          if [ -n "$SMOKE_CMD" ]; then
+            sh -c "$SMOKE_CMD"
+          fi
