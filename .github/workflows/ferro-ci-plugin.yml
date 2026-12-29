@@ -27,6 +27,10 @@ on:
         description: Optional .ferro source file that must declare VERSION string
         type: string
         default: ""
+      install-ferro:
+        description: Install pinned Helms-AI/ferro toolchain and export FERRO_BIN
+        type: boolean
+        default: true
       run-ferro-tests:
         description: Run ferro check --json . and ferro test .
         type: boolean
@@ -127,7 +131,7 @@ jobs:
             node .rules/sync.mjs --check
           fi
       - name: Install Ferro toolchain
-        if: inputs.run-ferro-tests
+        if: inputs.install-ferro
         env:
           FERRO_VERSION: ${{ inputs.ferro-version }}
         run: |
@@ -231,13 +235,13 @@ jobs:
         if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
         env:
           FERRO_VERSION: ${{ inputs.ferro-version }}
-          RUN_FERRO_TESTS: ${{ inputs.run-ferro-tests }}
+          INSTALL_FERRO: ${{ inputs.install-ferro }}
           PREBUILD: ${{ inputs.prebuild }}
           CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
         working-directory: _source
         run: |
           set -euo pipefail
-          if [ "$RUN_FERRO_TESTS" = "true" ]; then
+          if [ "$INSTALL_FERRO" = "true" ]; then
             curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp
             chmod +x /tmp/ferro
             echo "FERRO_BIN=/tmp/ferro" >> "$GITHUB_ENV"

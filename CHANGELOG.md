@@ -2,6 +2,11 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.0.2] - 2026-12-29
+
+### Added
+- `ferro-ci-plugin.yml`: separate `install-ferro` input (default `true`) from `run-ferro-tests` so hybrid apps (like `ferro-capture`) always get `FERRO_BIN` installed during `verify` and `vendor` jobs.
+
 ## [1.0.1] - 2026-12-29
 
 ### Fixed
