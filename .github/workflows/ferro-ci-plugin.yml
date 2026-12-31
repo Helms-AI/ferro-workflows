@@ -6,7 +6,7 @@ on:
       ferro-version:
         description: Pinned Helms-AI/ferro release version (without leading v)
         type: string
-        default: "0.3.0"
+        default: "0.5.0"
       deps:
         description: Space-separated pinned sibling repos (owner/repo@ref, e.g. Helms-AI/ferro-theme@v0.1.0)
         type: string

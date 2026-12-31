@@ -2,6 +2,16 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.4.0] - 2026-12-31
+
+### Added
+- `ferro-backmerge-develop.yml`: reusable GitFlow back-merge workflow (`main` → `develop` on push after successful build) with fail-closed input validation, safe no-op when target branch is absent, idempotent ancestor check, direct-push fast path for unprotected `develop`, and PR create/merge fallback (reusing existing open PRs, never passing `--delete-branch`, failing closed on merge conflicts or missing PR permissions, and deferring if the source branch moved ahead). Supports optional `backmerge-token` / `BACKMERGE_TOKEN` secret override alongside `github.token`.
+- `test/ferro-backmerge-develop.test.mjs`: isolated local git + mock `gh` coverage across input validation, missing target branch, ancestor idempotency, direct fast-forward & 3-way merge push, protected target PR create/merge & reuse, merge conflict fail-closed, stale `SOURCE_SHA` deferral, and missing PR permission diagnostics.
+- `test/workflow-policy-guard.test.mjs`: coverage for thin-caller `backmerge` jobs pinned to `@v1.4.0`, inline-step rejection on `backmerge`, and central repo allowance of `ferro-backmerge-develop.yml`.
+
+### Changed
+- `ferro-ci-lib.yml` and `ferro-ci-plugin.yml`: bump default `ferro-version` from `0.3.0` to `0.5.0`.
+
 ## [1.3.1] - 2026-12-31
 
 ### Fixed

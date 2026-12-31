@@ -64,9 +64,9 @@ for (const [label, wfPath] of [
   ["ferro-ci-lib.yml", LIB_WF_PATH],
   ["ferro-ci-plugin.yml", PLUGIN_WF_PATH],
 ]) {
-  test(`${label} defaults ferro-version to 0.3.0 and declares deps + atomic-guard + architect-version`, () => {
+  test(`${label} defaults ferro-version to 0.5.0 and declares deps + atomic-guard + architect-version`, () => {
     const content = readFileSync(wfPath, "utf8");
-    assert.match(content, /ferro-version:\s*\n(?:\s+.*\n){1,3}?\s+default:\s*"0\.3\.0"/);
+    assert.match(content, /ferro-version:\s*\n(?:\s+.*\n){1,3}?\s+default:\s*"0\.5\.0"/);
     assert.match(content, /\bdeps:\s*\n(?:\s+.*\n){1,3}?\s+type:\s*string\s*\n\s+default:\s*""/);
     assert.match(content, /\batomic-guard:\s*\n(?:\s+.*\n){1,3}?\s+type:\s*boolean\s*\n\s+default:\s*false/);
     assert.match(content, /\barchitect-version:\s*\n(?:\s+.*\n){1,3}?\s+type:\s*string\s*\n\s+default:\s*"0\.5\.0"/);
@@ -326,9 +326,9 @@ jobs:
   }
 });
 
-test("VERSION and CHANGELOG.md are bumped to 1.3.1 in lockstep", () => {
+test("VERSION and CHANGELOG.md are bumped to 1.4.0 in lockstep", () => {
   const version = readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim();
   const changelog = readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
-  assert.equal(version, "1.3.1");
-  assert.ok(changelog.includes("## [1.3.1]"), "Expected CHANGELOG.md to contain ## [1.3.1]");
+  assert.equal(version, "1.4.0");
+  assert.ok(changelog.includes("## [1.4.0]"), "Expected CHANGELOG.md to contain ## [1.4.0]");
 });
