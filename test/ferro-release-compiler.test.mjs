@@ -1,7 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -12,7 +21,27 @@ const RELEASE_WF_PATH = join(REPO_ROOT, ".github", "workflows", "ferro-release-c
 const COMPILER_CI_WF_PATH = join(REPO_ROOT, ".github", "workflows", "ferro-ci-compiler.yml");
 
 /**
- * Extract the indented `run: |` bash block belonging to a named step in a workflow YAML.
+ * Slice the YAML lines belonging to a named job block.
+ * @param {string} yaml
+ * @param {string} jobName
+ * @returns {string}
+ */
+function extractJobBlock(yaml, jobName) {
+  const lines = yaml.split(/\r?\n/);
+  const start = lines.findIndex((line) => line === `  ${jobName}:`);
+  assert.notEqual(start, -1, `Expected job "  ${jobName}:" in workflow`);
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^  [A-Za-z0-9_-]+:$/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+/**
+ * Extract the indented `run: |` bash block belonging to a named step in a workflow or job YAML.
  * @param {string} yaml
  * @param {string} stepName
  * @returns {string}
@@ -436,3 +465,194 @@ test("VERSION and CHANGELOG.md stay in SemVer lockstep", () => {
   assert.match(version, /^[0-9]+\.[0-9]+\.[0-9]+$/);
   assert.ok(changelog.includes(`## [${version}]`), `Expected CHANGELOG.md to contain ## [${version}]`);
 });
+
+for (const [jobName, target, buildStep, packageStep, tarballName] of [
+  [
+    "build-macos-arm64",
+    "macos-arm64",
+    "Build macOS ARM64 ferro-pkg helper",
+    "Package macOS ARM64 release tarball",
+    "ferro-v0.4.0-macos-arm64.tar.gz",
+  ],
+  [
+    "build-linux-x86_64",
+    "linux-x86_64",
+    "Build Linux x86_64 ferro-pkg helper",
+    "Package Linux x86_64 release tarball",
+    "ferro-v0.4.0-linux-x86_64.tar.gz",
+  ],
+  [
+    "build-linux-aarch64",
+    "linux-aarch64",
+    "Build Linux aarch64 ferro-pkg helper",
+    "Package Linux aarch64 release tarball",
+    "ferro-v0.4.0-linux-aarch64.tar.gz",
+  ],
+]) {
+  test(`${jobName} compiles compiler/pkg with --target ${target} when present, cleans stale helper when absent, and fails closed`, () => {
+    const jobYaml = extractJobBlock(readFileSync(RELEASE_WF_PATH, "utf8"), jobName);
+    const buildIdx = jobYaml.indexOf(`- name: ${buildStep}`);
+    const packageIdx = jobYaml.indexOf(`- name: ${packageStep}`);
+    assert.notEqual(buildIdx, -1, `Expected step "${buildStep}" in ${jobName}`);
+    assert.notEqual(packageIdx, -1, `Expected step "${packageStep}" in ${jobName}`);
+    assert.ok(buildIdx < packageIdx, `"${buildStep}" must run before "${packageStep}"`);
+
+    const rawScript = extractStepRunScript(jobYaml, buildStep);
+    assert.match(rawScript, new RegExp(`--target ${target}`));
+
+    const runCase = ({ pkgRelPath, buildExit = 0, versionExit = 0, stalePkg = false }) => {
+      const root = mkdtempSync(join(tmpdir(), `ferro-rel-pkg-${target}-`));
+      try {
+        const repoDir = join(root, "repo");
+        const sandboxTmp = join(root, "tmp");
+        const logPath = join(root, "invocations.log");
+        mkdirSync(repoDir, { recursive: true });
+        mkdirSync(sandboxTmp, { recursive: true });
+
+        if (pkgRelPath) {
+          const fullPkgMain = join(repoDir, pkgRelPath, "main.ferro");
+          mkdirSync(dirname(fullPkgMain), { recursive: true });
+          writeFileSync(fullPkgMain, "// ferro-pkg\n", "utf8");
+        }
+
+        if (stalePkg) {
+          writeFileSync(join(sandboxTmp, "ferro-pkg"), "#!/usr/bin/env bash\necho stale\n", "utf8");
+          chmodSync(join(sandboxTmp, "ferro-pkg"), 0o755);
+        }
+
+        const mockStage3 = join(sandboxTmp, "ferro-stage3");
+        writeFileSync(
+          mockStage3,
+          `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "${logPath}"
+if [ ${buildExit} -ne 0 ]; then
+  exit ${buildExit}
+fi
+out=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi
+done
+cat > "$out" <<'EOF'
+#!/usr/bin/env bash
+echo "ferro-pkg 0.4.0"
+exit ${versionExit}
+EOF
+chmod 644 "$out"
+`,
+          "utf8",
+        );
+        chmodSync(mockStage3, 0o755);
+
+        const script = rawScript.replaceAll("/tmp", sandboxTmp);
+        const res = spawnSync("bash", ["-euo", "pipefail", "-c", script], {
+          cwd: repoDir,
+          encoding: "utf8",
+        });
+        const pkgPath = join(sandboxTmp, "ferro-pkg");
+        const pkgExists = existsSync(pkgPath);
+        const pkgExecutable = pkgExists && (statSync(pkgPath).mode & 0o111) !== 0;
+        const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+        return { status: res.status, stdout: res.stdout, stderr: res.stderr, pkgExists, pkgExecutable, log };
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+
+    const rootLayout = runCase({ pkgRelPath: "compiler/pkg" });
+    assert.equal(rootLayout.status, 0, rootLayout.stderr || rootLayout.stdout);
+    assert.equal(rootLayout.pkgExists, true);
+    assert.equal(rootLayout.pkgExecutable, true);
+    assert.match(rootLayout.stdout, /ferro-pkg 0\.4\.0/);
+    assert.match(rootLayout.log, new RegExp(`^build --target ${target} compiler/pkg -o .*/ferro-pkg\\n$`));
+
+    const legacyLayout = runCase({ pkgRelPath: "ferro/compiler/pkg" });
+    assert.equal(legacyLayout.status, 0, legacyLayout.stderr || legacyLayout.stdout);
+    assert.equal(legacyLayout.pkgExists, true);
+    assert.equal(legacyLayout.pkgExecutable, true);
+    assert.match(legacyLayout.log, new RegExp(`^build --target ${target} ferro/compiler/pkg -o .*/ferro-pkg\\n$`));
+
+    const absent = runCase({ pkgRelPath: null, stalePkg: true });
+    assert.equal(absent.status, 0, absent.stderr || absent.stdout);
+    assert.equal(absent.pkgExists, false, "Stale /tmp/ferro-pkg must be removed when compiler/pkg/main.ferro is absent");
+    assert.equal(absent.log, "");
+
+    const buildFail = runCase({ pkgRelPath: "compiler/pkg", buildExit: 19 });
+    assert.equal(buildFail.status, 19, "ferro-pkg build failure must propagate fail-closed");
+
+    const versionFail = runCase({ pkgRelPath: "compiler/pkg", versionExit: 23 });
+    assert.equal(versionFail.status, 23, "ferro-pkg smoke check failure must propagate fail-closed");
+  });
+
+  test(`${jobName} packages executable ferro-pkg right next to ferro and omits stale helper when absent`, () => {
+    const jobYaml = extractJobBlock(readFileSync(RELEASE_WF_PATH, "utf8"), jobName);
+    const rawScript = extractStepRunScript(jobYaml, packageStep);
+
+    const runPackage = ({ withPkg, staleStagePkg = false }) => {
+      const root = mkdtempSync(join(tmpdir(), `ferro-rel-tar-${target}-`));
+      try {
+        const repoDir = join(root, "repo");
+        const sandboxTmp = join(root, "tmp");
+        const extractDir = join(root, "extracted");
+        mkdirSync(repoDir, { recursive: true });
+        mkdirSync(sandboxTmp, { recursive: true });
+        mkdirSync(extractDir, { recursive: true });
+
+        writeFileSync(join(repoDir, "VERSION"), "0.4.0\n", "utf8");
+        writeFileSync(join(repoDir, "README.md"), "# Ferro\n", "utf8");
+
+        writeFileSync(join(sandboxTmp, "ferro-stage3"), "#!/usr/bin/env bash\necho ferro\n", "utf8");
+        chmodSync(join(sandboxTmp, "ferro-stage3"), 0o644);
+
+        if (staleStagePkg) {
+          mkdirSync(join(sandboxTmp, "dist-stage"), { recursive: true });
+          writeFileSync(join(sandboxTmp, "dist-stage", "ferro-pkg"), "stale", "utf8");
+          chmodSync(join(sandboxTmp, "dist-stage", "ferro-pkg"), 0o755);
+        }
+
+        if (withPkg) {
+          writeFileSync(join(sandboxTmp, "ferro-pkg"), "#!/usr/bin/env bash\necho ferro-pkg\n", "utf8");
+          chmodSync(join(sandboxTmp, "ferro-pkg"), 0o644);
+        }
+
+        const script = rawScript.replaceAll("/tmp", sandboxTmp);
+        const res = spawnSync("bash", ["-euo", "pipefail", "-c", script], {
+          cwd: repoDir,
+          env: { ...process.env, RELEASE_VERSION: "0.4.0" },
+          encoding: "utf8",
+        });
+        assert.equal(res.status, 0, res.stderr || res.stdout);
+
+        const archivePath = join(sandboxTmp, "dist", tarballName);
+        assert.equal(existsSync(archivePath), true, `Expected archive ${tarballName}`);
+        const entries = execFileSync("tar", ["-tzf", archivePath], { encoding: "utf8" })
+          .split(/\r?\n/)
+          .filter(Boolean);
+        execFileSync("tar", ["-xzf", archivePath, "-C", extractDir]);
+        const ferroMode = statSync(join(extractDir, "ferro")).mode & 0o111;
+        const pkgPath = join(extractDir, "ferro-pkg");
+        const pkgExists = existsSync(pkgPath);
+        const pkgMode = pkgExists ? statSync(pkgPath).mode & 0o111 : 0;
+        return {
+          entries,
+          ferroExecutable: ferroMode !== 0,
+          pkgExists,
+          pkgExecutable: pkgMode !== 0,
+        };
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+
+    const withPkgRes = runPackage({ withPkg: true });
+    assert.deepEqual(withPkgRes.entries, ["ferro", "ferro-pkg", "VERSION", "README.md"]);
+    assert.equal(withPkgRes.ferroExecutable, true);
+    assert.equal(withPkgRes.pkgExists, true);
+    assert.equal(withPkgRes.pkgExecutable, true);
+
+    const withoutPkgRes = runPackage({ withPkg: false, staleStagePkg: true });
+    assert.deepEqual(withoutPkgRes.entries, ["ferro", "VERSION", "README.md"]);
+    assert.equal(withoutPkgRes.ferroExecutable, true);
+    assert.equal(withoutPkgRes.pkgExists, false);
+  });
+}

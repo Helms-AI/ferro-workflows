@@ -161,16 +161,41 @@ jobs:
           /tmp/ferro-stage3 build --target linux-x86_64 "$DRIVE_DIR" -o /tmp/linux-seeds/stage0-linux-x86_64.o
           /tmp/ferro-stage3 build --target linux-aarch64 "$DRIVE_DIR" -o /tmp/linux-seeds/stage0-linux-aarch64.o
           ls -lh /tmp/ferro-stage3 /tmp/linux-seeds/stage0-linux-x86_64.o /tmp/linux-seeds/stage0-linux-aarch64.o
+      - name: Build macOS ARM64 ferro-pkg helper
+        run: |
+          set -euo pipefail
+          PKG_DIR=""
+          if [ -f "compiler/pkg/main.ferro" ]; then
+            PKG_DIR="compiler/pkg"
+          elif [ -f "ferro/compiler/pkg/main.ferro" ]; then
+            PKG_DIR="ferro/compiler/pkg"
+          fi
+          if [ -n "$PKG_DIR" ]; then
+            echo "Building ferro-pkg from ${PKG_DIR} (target: macos-arm64)..."
+            /tmp/ferro-stage3 build --target macos-arm64 "$PKG_DIR" -o /tmp/ferro-pkg
+            chmod +x /tmp/ferro-pkg
+            /tmp/ferro-pkg --version
+          else
+            echo "No compiler/pkg/main.ferro found; skipping ferro-pkg build."
+            rm -f /tmp/ferro-pkg
+          fi
       - name: Package macOS ARM64 release tarball
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
+          rm -rf /tmp/dist-stage
           mkdir -p /tmp/dist-stage /tmp/dist
           cp /tmp/ferro-stage3 /tmp/dist-stage/ferro
           chmod +x /tmp/dist-stage/ferro
+          files=(ferro)
+          if [ -f /tmp/ferro-pkg ]; then
+            cp /tmp/ferro-pkg /tmp/dist-stage/ferro-pkg
+            chmod +x /tmp/dist-stage/ferro-pkg
+            files+=(ferro-pkg)
+          fi
           cp VERSION /tmp/dist-stage/VERSION
-          files=(ferro VERSION)
+          files+=(VERSION)
           if [ -f LICENSE ]; then cp LICENSE /tmp/dist-stage/LICENSE; files+=(LICENSE); fi
           if [ -f README.md ]; then cp README.md /tmp/dist-stage/README.md; files+=(README.md); fi
           COPYFILE_DISABLE=1 tar -czf "/tmp/dist/ferro-v${RELEASE_VERSION}-macos-arm64.tar.gz" -C /tmp/dist-stage "${files[@]}"
@@ -248,16 +273,41 @@ jobs:
             echo "Running native Linux x86_64 test: ${test_file}"
             /tmp/ferro-stage3 test "$test_file"
           done
+      - name: Build Linux x86_64 ferro-pkg helper
+        run: |
+          set -euo pipefail
+          PKG_DIR=""
+          if [ -f "compiler/pkg/main.ferro" ]; then
+            PKG_DIR="compiler/pkg"
+          elif [ -f "ferro/compiler/pkg/main.ferro" ]; then
+            PKG_DIR="ferro/compiler/pkg"
+          fi
+          if [ -n "$PKG_DIR" ]; then
+            echo "Building ferro-pkg from ${PKG_DIR} (target: linux-x86_64)..."
+            /tmp/ferro-stage3 build --target linux-x86_64 "$PKG_DIR" -o /tmp/ferro-pkg
+            chmod +x /tmp/ferro-pkg
+            /tmp/ferro-pkg --version
+          else
+            echo "No compiler/pkg/main.ferro found; skipping ferro-pkg build."
+            rm -f /tmp/ferro-pkg
+          fi
       - name: Package Linux x86_64 release tarball
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
+          rm -rf /tmp/dist-stage
           mkdir -p /tmp/dist-stage /tmp/dist
           cp /tmp/ferro-stage3 /tmp/dist-stage/ferro
           chmod +x /tmp/dist-stage/ferro
+          files=(ferro)
+          if [ -f /tmp/ferro-pkg ]; then
+            cp /tmp/ferro-pkg /tmp/dist-stage/ferro-pkg
+            chmod +x /tmp/dist-stage/ferro-pkg
+            files+=(ferro-pkg)
+          fi
           cp VERSION /tmp/dist-stage/VERSION
-          files=(ferro VERSION)
+          files+=(VERSION)
           if [ -f LICENSE ]; then cp LICENSE /tmp/dist-stage/LICENSE; files+=(LICENSE); fi
           if [ -f README.md ]; then cp README.md /tmp/dist-stage/README.md; files+=(README.md); fi
           tar -czf "/tmp/dist/ferro-v${RELEASE_VERSION}-linux-x86_64.tar.gz" -C /tmp/dist-stage "${files[@]}"
@@ -329,16 +379,41 @@ jobs:
             echo "Running native Linux aarch64 test: ${test_file}"
             /tmp/ferro-stage3 test "$test_file"
           done
+      - name: Build Linux aarch64 ferro-pkg helper
+        run: |
+          set -euo pipefail
+          PKG_DIR=""
+          if [ -f "compiler/pkg/main.ferro" ]; then
+            PKG_DIR="compiler/pkg"
+          elif [ -f "ferro/compiler/pkg/main.ferro" ]; then
+            PKG_DIR="ferro/compiler/pkg"
+          fi
+          if [ -n "$PKG_DIR" ]; then
+            echo "Building ferro-pkg from ${PKG_DIR} (target: linux-aarch64)..."
+            /tmp/ferro-stage3 build --target linux-aarch64 "$PKG_DIR" -o /tmp/ferro-pkg
+            chmod +x /tmp/ferro-pkg
+            /tmp/ferro-pkg --version
+          else
+            echo "No compiler/pkg/main.ferro found; skipping ferro-pkg build."
+            rm -f /tmp/ferro-pkg
+          fi
       - name: Package Linux aarch64 release tarball
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
+          rm -rf /tmp/dist-stage
           mkdir -p /tmp/dist-stage /tmp/dist
           cp /tmp/ferro-stage3 /tmp/dist-stage/ferro
           chmod +x /tmp/dist-stage/ferro
+          files=(ferro)
+          if [ -f /tmp/ferro-pkg ]; then
+            cp /tmp/ferro-pkg /tmp/dist-stage/ferro-pkg
+            chmod +x /tmp/dist-stage/ferro-pkg
+            files+=(ferro-pkg)
+          fi
           cp VERSION /tmp/dist-stage/VERSION
-          files=(ferro VERSION)
+          files+=(VERSION)
           if [ -f LICENSE ]; then cp LICENSE /tmp/dist-stage/LICENSE; files+=(LICENSE); fi
           if [ -f README.md ]; then cp README.md /tmp/dist-stage/README.md; files+=(README.md); fi
           tar -czf "/tmp/dist/ferro-v${RELEASE_VERSION}-linux-aarch64.tar.gz" -C /tmp/dist-stage "${files[@]}"
