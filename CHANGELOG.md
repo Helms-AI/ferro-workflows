@@ -2,6 +2,13 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.3.0] - 2026-12-31
+
+### Added
+- `ferro-ci-lib.yml` and `ferro-ci-plugin.yml` (`verify` and `vendor` jobs): extract sibling `ferro-pkg` alongside `ferro` when present in `ferro-v<ver>-<os>-<arch>.tar.gz` (`chmod +x /tmp/ferro-pkg`, cleaning any stale `/tmp/ferro-pkg` when absent so older releases stay 100% compatible).
+- `ferro-ci-lib.yml` and `ferro-ci-plugin.yml` (`verify` and `vendor` jobs): run `"$FERRO_BIN" pkg fetch --frozen` with `GH_TOKEN: ${{ github.token }}` before prebuild/check/test when `package.lock` exists at repo root and sibling `ferro-pkg` is executable.
+- `test/ferro-pkg-ci.test.mjs`: isolated TDD coverage for sibling `ferro-pkg` extraction, stale helper cleanup, conditional `pkg fetch --frozen`, `GH_TOKEN` propagation, fail-closed fetch errors, step ordering, and `@v1.3.0` thin-caller policy compliance.
+
 ## [1.2.0] - 2026-12-30
 
 ### Added
