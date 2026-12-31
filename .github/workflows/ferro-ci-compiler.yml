@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       seed-version:
-        description: Pinned Helms-AI/ferro release seed version used when ./ferro/target/release/ferro is absent
+        description: Pinned Helms-AI/ferro release seed version used when ./target/release/ferro (or ./ferro/target/release/ferro) is absent
         type: string
         default: "0.2.0"
       check-rulebook:
@@ -50,19 +50,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Verify blood/ read-only oracle untouched
+      - name: Verify blood/ oracle untouched or zero .blood files
         run: |
           set -euo pipefail
-          if git rev-parse --verify origin/upstream-blood >/dev/null 2>&1; then
-            head_tree="$(git rev-parse HEAD:blood)"
-            oracle_tree="$(git rev-parse origin/upstream-blood^{tree})"
-            if [ "$head_tree" != "$oracle_tree" ]; then
-              echo "::error::blood/ tree drifted from origin/upstream-blood ($head_tree != $oracle_tree)"
+          if git rev-parse --verify HEAD:blood >/dev/null 2>&1; then
+            if git rev-parse --verify origin/upstream-blood >/dev/null 2>&1; then
+              head_tree="$(git rev-parse HEAD:blood)"
+              oracle_tree="$(git rev-parse 'origin/upstream-blood^{tree}')"
+              if [ "$head_tree" != "$oracle_tree" ]; then
+                echo "::error::blood/ tree drifted from origin/upstream-blood ($head_tree != $oracle_tree)"
+                exit 1
+              fi
+              echo "blood/ oracle integrity verified: $head_tree"
+            else
+              echo "origin/upstream-blood not present; skipping oracle tree compare"
+            fi
+          else
+            blood_files="$(find . -not -path './.git/*' -name '*.blood')"
+            if [ -n "$blood_files" ]; then
+              echo "::error::Found forbidden .blood file(s) in pure-Ferro repository:"
+              printf '%s\n' "$blood_files"
               exit 1
             fi
-            echo "blood/ oracle integrity verified: $head_tree"
-          else
-            echo "origin/upstream-blood not present; skipping oracle tree compare"
+            echo "Pure-Ferro hygiene verified: 0 .blood files"
           fi
       - name: Check Rulebook projections
         if: inputs.check-rulebook
@@ -76,7 +86,14 @@ jobs:
           SEED_VERSION: ${{ inputs.seed-version }}
         run: |
           set -euo pipefail
-          FERRO_SEED="./ferro/target/release/ferro"
+          DRIVE_DIR="compiler/drive"
+          if [ ! -d "$DRIVE_DIR" ]; then
+            DRIVE_DIR="ferro/compiler/drive"
+          fi
+          FERRO_SEED="./target/release/ferro"
+          if [ ! -x "$FERRO_SEED" ] && [ -x "./ferro/target/release/ferro" ]; then
+            FERRO_SEED="./ferro/target/release/ferro"
+          fi
           if [ ! -x "$FERRO_SEED" ]; then
             echo "Downloading seed binary ferro v${SEED_VERSION} (macos-arm64)..."
             mkdir -p /tmp/ferro-seed
@@ -85,11 +102,11 @@ jobs:
             FERRO_SEED="/tmp/ferro-seed/ferro"
           fi
           "$FERRO_SEED" --version
-          "$FERRO_SEED" build ferro/compiler/drive -o /tmp/ferro-stage1
-          /tmp/ferro-stage1 build ferro/compiler/drive --emit-llvm /tmp/s2.ll -o /tmp/ferro-stage2
-          /tmp/ferro-stage2 build ferro/compiler/drive --emit-llvm /tmp/s3.ll -o /tmp/ferro-stage3
+          "$FERRO_SEED" build "$DRIVE_DIR" -o /tmp/ferro-stage1
+          /tmp/ferro-stage1 build "$DRIVE_DIR" --emit-llvm /tmp/s2.ll -o /tmp/ferro-stage2
+          /tmp/ferro-stage2 build "$DRIVE_DIR" --emit-llvm /tmp/s3.ll -o /tmp/ferro-stage3
           cmp -s /tmp/s2.ll /tmp/s3.ll
-          echo "0-byte 3-stage self-hosting fixed point verified"
+          echo "0-byte 3-stage self-hosting fixed point verified (${DRIVE_DIR})"
           if /tmp/ferro-stage3 ratchet --metric >/tmp/ratchet.out 2>&1; then
             cat /tmp/ratchet.out
             test "$(tr -d '[:space:]' < /tmp/ratchet.out)" = "0"
