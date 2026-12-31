@@ -2,6 +2,12 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.3.1] - 2026-12-31
+
+### Fixed
+- `ferro-release-compiler.yml` (`build-macos-arm64`, `build-linux-x86_64`, `build-linux-aarch64`): compile `compiler/pkg` (or legacy `ferro/compiler/pkg`) into `/tmp/ferro-pkg` with matching `--target` triple when `main.ferro` exists, smoke-check `--version`, `chmod +x`, clean stale `/tmp/ferro-pkg` and `/tmp/dist-stage` when absent, and package `ferro-pkg` directly beside `ferro` in every platform release tarball.
+- `test/ferro-release-compiler.test.mjs`: executable sandbox coverage for all three architecture `ferro-pkg` build and packaging steps (root layout, legacy `ferro/` layout, absent `compiler/pkg` + stale cleanup, fail-closed build/smoke errors, tarball member ordering, and `+x` permissions).
+
 ## [1.3.0] - 2026-12-31
 
 ### Added
