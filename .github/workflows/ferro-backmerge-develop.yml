@@ -1,0 +1,212 @@
+name: ferro-backmerge-develop
+
+on:
+  workflow_call:
+    inputs:
+      source-branch:
+        description: Source release branch merged into target-branch on push
+        type: string
+        default: "main"
+      target-branch:
+        description: Target integration branch to back-merge into (skipped if absent)
+        type: string
+        default: "develop"
+      merge-method:
+        description: Pull request merge method used when direct push is blocked (merge, squash, rebase)
+        type: string
+        default: "merge"
+    secrets:
+      backmerge-token:
+        description: Optional PAT or GitHub App token override for back-merge push/PR
+        required: false
+      BACKMERGE_TOKEN:
+        description: Inherited org/repo secret name override for back-merge push/PR
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  backmerge-develop:
+    name: backmerge-develop
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', inputs.source-branch)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ferro-backmerge-develop-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.backmerge-token || secrets.BACKMERGE_TOKEN || github.token }}
+          persist-credentials: true
+      - name: Back-merge source branch into target branch
+        env:
+          GH_TOKEN: ${{ secrets.backmerge-token || secrets.BACKMERGE_TOKEN || github.token }}
+          SOURCE_BRANCH: ${{ inputs.source-branch }}
+          TARGET_BRANCH: ${{ inputs.target-branch }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          validate_branch() {
+            local b="$1"
+            if [ -z "$b" ] || ! printf '%s' "$b" | grep -Eq '^[A-Za-z0-9._/-]+$' || [[ "$b" == *".."* ]] || [[ "$b" == -* ]]; then
+              echo "::error::Invalid branch name '${b}'"
+              exit 1
+            fi
+          }
+
+          validate_branch "$SOURCE_BRANCH"
+          validate_branch "$TARGET_BRANCH"
+
+          if [ "$SOURCE_BRANCH" = "$TARGET_BRANCH" ]; then
+            echo "::error::source-branch and target-branch must differ ('${SOURCE_BRANCH}')"
+            exit 1
+          fi
+
+          case "$MERGE_METHOD" in
+            merge|squash|rebase) ;;
+            *)
+              echo "::error::Invalid merge-method '${MERGE_METHOD}' (expected merge, squash, or rebase)"
+              exit 1
+              ;;
+          esac
+
+          LS_RC=0
+          git ls-remote --exit-code --heads origin "refs/heads/${TARGET_BRANCH}" >/dev/null || LS_RC=$?
+          if [ "$LS_RC" -eq 2 ]; then
+            echo "Target branch '${TARGET_BRANCH}' does not exist in ${GITHUB_REPOSITORY}; skipping back-merge."
+            exit 0
+          fi
+          if [ "$LS_RC" -ne 0 ]; then
+            echo "::error::Failed to query target branch '${TARGET_BRANCH}' (git ls-remote exited ${LS_RC})."
+            exit "$LS_RC"
+          fi
+
+          git fetch --no-tags origin \
+            "+refs/heads/${SOURCE_BRANCH}:refs/remotes/origin/${SOURCE_BRANCH}" \
+            "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
+
+          TARGET_COMMIT="${SOURCE_SHA:-}"
+          if [ -z "$TARGET_COMMIT" ]; then
+            TARGET_COMMIT="$(git rev-parse "origin/${SOURCE_BRANCH}")"
+          fi
+          if ! printf '%s' "$TARGET_COMMIT" | grep -Eq '^[0-9a-fA-F]{7,40}$'; then
+            echo "::error::Invalid source commit SHA '${TARGET_COMMIT}'"
+            exit 1
+          fi
+          SHORT_SHA="${TARGET_COMMIT:0:7}"
+
+          if git merge-base --is-ancestor "$TARGET_COMMIT" "origin/${TARGET_BRANCH}"; then
+            echo "Commit ${SHORT_SHA} from '${SOURCE_BRANCH}' is already contained in '${TARGET_BRANCH}'; nothing to do."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$TARGET_BRANCH" "origin/${TARGET_BRANCH}"
+
+          MERGE_MSG="chore(gitflow): back-merge ${SOURCE_BRANCH} (${SHORT_SHA}) into ${TARGET_BRANCH}"
+          MERGE_CLEAN=false
+          PUSH_ERR="$(mktemp)"
+          trap 'rm -f "$PUSH_ERR"' EXIT
+
+          if git merge --no-edit -m "$MERGE_MSG" "$TARGET_COMMIT"; then
+            MERGE_CLEAN=true
+            if git push origin "HEAD:refs/heads/${TARGET_BRANCH}" 2>"$PUSH_ERR"; then
+              echo "Back-merged ${SOURCE_BRANCH} (${SHORT_SHA}) directly into ${TARGET_BRANCH}."
+              exit 0
+            fi
+            echo "Direct push to '${TARGET_BRANCH}' rejected; falling back to pull request:"
+            cat "$PUSH_ERR" >&2
+          else
+            echo "Merge conflict detected between '${SOURCE_BRANCH}' (${SHORT_SHA}) and '${TARGET_BRANCH}'; opening fallback PR."
+            git merge --abort || true
+          fi
+
+          ORIGIN_SOURCE_SHA="$(git rev-parse "origin/${SOURCE_BRANCH}")"
+          if [ "$ORIGIN_SOURCE_SHA" != "$TARGET_COMMIT" ]; then
+            echo "Source branch '${SOURCE_BRANCH}' advanced to ${ORIGIN_SOURCE_SHA:0:7} (this run is ${SHORT_SHA}); deferring back-merge PR to the newer run."
+            exit 0
+          fi
+
+          PR_NUM="$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --base "$TARGET_BRANCH" \
+            --head "$SOURCE_BRANCH" \
+            --state open \
+            --json number \
+            --jq '.[0].number // ""')"
+
+          if [ -z "$PR_NUM" ]; then
+            if [ "$MERGE_CLEAN" = "true" ]; then
+              PR_BODY="Automated GitFlow back-merge of \`${SOURCE_BRANCH}\` (\`${SHORT_SHA}\`) into \`${TARGET_BRANCH}\` after successful CI run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
+            else
+              PR_BODY="Automated GitFlow back-merge of \`${SOURCE_BRANCH}\` (\`${SHORT_SHA}\`) into \`${TARGET_BRANCH}\` encountered merge conflicts. Please resolve conflicts and merge manually. Source run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
+            fi
+
+            if ! PR_OUT="$(gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --base "$TARGET_BRANCH" \
+              --head "$SOURCE_BRANCH" \
+              --title "$MERGE_MSG" \
+              --body "$PR_BODY" 2>&1)"; then
+              printf '%s\n' "$PR_OUT" >&2
+              if printf '%s' "$PR_OUT" | grep -Fqi "not permitted to create or approve pull requests"; then
+                echo "::error::GitHub Actions is not permitted to create pull requests in ${GITHUB_REPOSITORY}. Enable 'Allow GitHub Actions to create and approve pull requests' in org/repo Actions settings or supply secrets.BACKMERGE_TOKEN."
+              fi
+              exit 1
+            fi
+            echo "$PR_OUT"
+
+            CANDIDATE_NUM="${PR_OUT##*/}"
+            if printf '%s' "$CANDIDATE_NUM" | grep -Eq '^[0-9]+$'; then
+              PR_NUM="$CANDIDATE_NUM"
+            else
+              PR_NUM="$(gh pr list \
+                --repo "$GITHUB_REPOSITORY" \
+                --base "$TARGET_BRANCH" \
+                --head "$SOURCE_BRANCH" \
+                --state open \
+                --json number \
+                --jq '.[0].number // ""')"
+            fi
+          else
+            echo "Reusing existing open back-merge PR #${PR_NUM}."
+          fi
+
+          if [ -z "$PR_NUM" ]; then
+            echo "::error::Failed to resolve pull request number for back-merge ${SOURCE_BRANCH} -> ${TARGET_BRANCH}."
+            exit 1
+          fi
+
+          if [ "$MERGE_CLEAN" != "true" ]; then
+            echo "::error::Merge conflict back-merging ${SOURCE_BRANCH} (${SHORT_SHA}) into ${TARGET_BRANCH}; resolve PR #${PR_NUM}."
+            exit 1
+          fi
+
+          LAST_MERGE_ERR=""
+          for attempt in 1 2 3 4 5 6; do
+            if LAST_MERGE_ERR="$(gh pr merge "$PR_NUM" --repo "$GITHUB_REPOSITORY" "--${MERGE_METHOD}" 2>&1)"; then
+              echo "Back-merged ${SOURCE_BRANCH} (${SHORT_SHA}) into ${TARGET_BRANCH} via PR #${PR_NUM} (${MERGE_METHOD})."
+              exit 0
+            fi
+            echo "Attempt ${attempt}/6 to merge PR #${PR_NUM} failed: ${LAST_MERGE_ERR}" >&2
+            if [ "$attempt" -lt 6 ]; then
+              sleep 5
+            fi
+          done
+
+          if AUTO_ERR="$(gh pr merge "$PR_NUM" --repo "$GITHUB_REPOSITORY" --auto "--${MERGE_METHOD}" 2>&1)"; then
+            echo "Enabled auto-merge on back-merge PR #${PR_NUM} (${MERGE_METHOD})."
+            exit 0
+          fi
+
+          echo "::error::Failed to merge back-merge PR #${PR_NUM} (${MERGE_METHOD}): ${LAST_MERGE_ERR} | auto-merge fallback: ${AUTO_ERR}"
+          exit 1

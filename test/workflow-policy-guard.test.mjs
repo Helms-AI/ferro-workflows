@@ -251,3 +251,71 @@ test("central repo self-check rejects unexpected non-ferro workflow file", () =>
     },
   );
 });
+
+test("thin caller ferro.yml with backmerge job calling ferro-backmerge-develop.yml@v1.4.0 passes", () => {
+  const caller = `name: ferro
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+permissions:
+  contents: read
+jobs:
+  ferro:
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-lib.yml@v1.4.0
+    with:
+      ferro-version: "0.5.0"
+      workflows-ref: v1.4.0
+  backmerge:
+    needs: [ferro]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.4.0
+    secrets: inherit
+`;
+  withTempWorkflows({ "ferro.yml": caller }, (wfDir) => {
+    const report = inspectWorkflowDirectory(wfDir, { repoProfile: "lib" });
+    assert.equal(report.ok, true);
+    assert.deepEqual(report.violations, []);
+  });
+});
+
+test("backmerge job rejects inline steps and run directives", () => {
+  const bad = `name: ferro
+on:
+  push:
+    branches: [main]
+jobs:
+  backmerge:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.4.0
+    steps:
+      - run: git push origin main:develop
+`;
+  withTempWorkflows({ "ferro.yml": bad }, (wfDir) => {
+    const report = inspectWorkflowDirectory(wfDir, { repoProfile: "lib" });
+    assert.equal(report.ok, false);
+    assert.ok(report.violations.some((v) => v.code === "INLINE_STEPS_FORBIDDEN"));
+    assert.ok(report.violations.some((v) => v.code === "INLINE_RUN_FORBIDDEN"));
+  });
+});
+
+test("central repo self-check allows ferro-backmerge-develop.yml", () => {
+  withTempWorkflows(
+    {
+      "ci.yml": "name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+      "ferro-backmerge-develop.yml": "name: ferro-backmerge-develop\non: workflow_call\njobs:\n  backmerge-develop:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+    },
+    (wfDir) => {
+      const report = inspectWorkflowDirectory(wfDir, { isCentralRepo: true });
+      assert.equal(report.ok, true);
+      assert.deepEqual(report.violations, []);
+    },
+  );
+});
+
