@@ -169,9 +169,26 @@ jobs:
           FERRO_VERSION: ${{ inputs.ferro-version }}
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp
+          FERRO_STAGE="$(mktemp -d /tmp/ferro-dist.XXXXXX)"
+          trap 'rm -rf "$FERRO_STAGE"' EXIT
+          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C "$FERRO_STAGE"
+          cp "${FERRO_STAGE}/ferro" /tmp/ferro
           chmod +x /tmp/ferro
+          rm -f /tmp/ferro-pkg
+          if [ -f "${FERRO_STAGE}/ferro-pkg" ]; then
+            cp "${FERRO_STAGE}/ferro-pkg" /tmp/ferro-pkg
+            chmod +x /tmp/ferro-pkg
+          fi
           /tmp/ferro --version
+      - name: Fetch locked Ferro packages
+        env:
+          FERRO_BIN: /tmp/ferro
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -f package.lock ] && [ -x "$(dirname "$FERRO_BIN")/ferro-pkg" ]; then
+            "$FERRO_BIN" pkg fetch --frozen
+          fi
       - name: Check, test, and smoke-verify
         env:
           FERRO_BIN: /tmp/ferro

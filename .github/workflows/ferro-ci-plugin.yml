@@ -204,11 +204,29 @@ jobs:
           FERRO_VERSION: ${{ inputs.ferro-version }}
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp
+          FERRO_STAGE="$(mktemp -d /tmp/ferro-dist.XXXXXX)"
+          trap 'rm -rf "$FERRO_STAGE"' EXIT
+          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C "$FERRO_STAGE"
+          cp "${FERRO_STAGE}/ferro" /tmp/ferro
           chmod +x /tmp/ferro
+          rm -f /tmp/ferro-pkg
+          if [ -f "${FERRO_STAGE}/ferro-pkg" ]; then
+            cp "${FERRO_STAGE}/ferro-pkg" /tmp/ferro-pkg
+            chmod +x /tmp/ferro-pkg
+          fi
           echo "FERRO_BIN=/tmp/ferro" >> "$GITHUB_ENV"
           echo "/tmp" >> "$GITHUB_PATH"
           /tmp/ferro --version
+      - name: Fetch locked Ferro packages
+        if: inputs.install-ferro
+        env:
+          FERRO_BIN: /tmp/ferro
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -f package.lock ] && [ -x "$(dirname "$FERRO_BIN")/ferro-pkg" ]; then
+            "$FERRO_BIN" pkg fetch --frozen
+          fi
       - name: Run prebuild hook
         if: inputs.prebuild != ''
         env:
@@ -325,22 +343,44 @@ jobs:
             echo "Cloning sibling dependency ${repo}@${ref} -> ${target}"
             git clone --depth 1 --branch "$ref" -- "https://github.com/${repo}.git" "$target"
           done
-      - name: Install Ferro toolchain and validator
-        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
+      - name: Install Ferro toolchain
+        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true' && inputs.install-ferro
         env:
           FERRO_VERSION: ${{ inputs.ferro-version }}
-          INSTALL_FERRO: ${{ inputs.install-ferro }}
+        working-directory: _source
+        run: |
+          set -euo pipefail
+          FERRO_STAGE="$(mktemp -d /tmp/ferro-dist.XXXXXX)"
+          trap 'rm -rf "$FERRO_STAGE"' EXIT
+          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C "$FERRO_STAGE"
+          cp "${FERRO_STAGE}/ferro" /tmp/ferro
+          chmod +x /tmp/ferro
+          rm -f /tmp/ferro-pkg
+          if [ -f "${FERRO_STAGE}/ferro-pkg" ]; then
+            cp "${FERRO_STAGE}/ferro-pkg" /tmp/ferro-pkg
+            chmod +x /tmp/ferro-pkg
+          fi
+          echo "FERRO_BIN=/tmp/ferro" >> "$GITHUB_ENV"
+          echo "/tmp" >> "$GITHUB_PATH"
+      - name: Fetch locked Ferro packages for vendor build
+        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true' && inputs.install-ferro
+        env:
+          FERRO_BIN: /tmp/ferro
+          GH_TOKEN: ${{ github.token }}
+        working-directory: _source
+        run: |
+          set -euo pipefail
+          if [ -f package.lock ] && [ -x "$(dirname "$FERRO_BIN")/ferro-pkg" ]; then
+            "$FERRO_BIN" pkg fetch --frozen
+          fi
+      - name: Run prebuild hook and install validator
+        if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
+        env:
           PREBUILD: ${{ inputs.prebuild }}
           CLAUDE_CODE_VERSION: ${{ inputs.claude-code-version }}
         working-directory: _source
         run: |
           set -euo pipefail
-          if [ "$INSTALL_FERRO" = "true" ]; then
-            curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C /tmp
-            chmod +x /tmp/ferro
-            echo "FERRO_BIN=/tmp/ferro" >> "$GITHUB_ENV"
-            echo "/tmp" >> "$GITHUB_PATH"
-          fi
           if [ -n "$PREBUILD" ]; then sh -c "$PREBUILD"; fi
           npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
       - name: Vendor plugin and open pull request
