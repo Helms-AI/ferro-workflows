@@ -2,6 +2,16 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.2.0] - 2026-12-30
+
+### Added
+- `ferro-ci-lib.yml` and `ferro-ci-plugin.yml`: optional `deps` input (space-separated pinned sibling repos `owner/repo@ref`, validated fail-closed with zero org hardcoding and cloned cleanly into `../<repo>`).
+- `ferro-ci-lib.yml` and `ferro-ci-plugin.yml`: optional `atomic-guard` (`default: false`) and `architect-version` (`default: "0.5.0"`) inputs that download the pinned pure-Ferro `ferro-architect` release tarball + `SHA256SUMS.txt`, verify SHA-256 fail-closed (`shasum -a 256 -c`), and run `ferro-architect audit-atomic --json .`.
+- `test/ferro-ci-lib-atomic.test.mjs`: live TDD test coverage for default `ferro-version`, multi-org `deps` cloning & adversarial rejection, fail-closed SHA-256 + `audit-atomic` execution, and zero ad-hoc scripts under `scripts/`.
+
+### Changed
+- `ferro-ci-lib.yml` and `ferro-ci-plugin.yml`: bump default `ferro-version` from `0.2.0` to `0.3.0`.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

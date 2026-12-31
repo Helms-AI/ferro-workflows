@@ -6,7 +6,19 @@ on:
       ferro-version:
         description: Pinned Helms-AI/ferro release version (without leading v)
         type: string
-        default: "0.2.0"
+        default: "0.3.0"
+      deps:
+        description: Space-separated pinned sibling repos (owner/repo@ref, e.g. Helms-AI/ferro-theme@v0.1.0)
+        type: string
+        default: ""
+      atomic-guard:
+        description: Run ferro-architect audit-atomic --json . during verify
+        type: boolean
+        default: false
+      architect-version:
+        description: Pinned Helms-AI/ferro-plugger ferro-architect release version (without leading v)
+        type: string
+        default: "0.5.0"
       plugin-path:
         description: Directory containing .claude-plugin/plugin.json and vendor.json
         type: string
@@ -100,6 +112,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Clone pinned sibling dependencies
+        if: inputs.deps != ''
+        env:
+          DEPS: ${{ inputs.deps }}
+        run: |
+          set -euo pipefail
+          read -r -a dep_specs <<< "$DEPS"
+          for spec in "${dep_specs[@]}"; do
+            if ! printf '%s' "$spec" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[A-Za-z0-9_./-]+$'; then
+              echo "::error::Invalid deps spec '${spec}' (expected owner/repo@ref)"
+              exit 1
+            fi
+            repo="${spec%@*}"
+            ref="${spec#*@}"
+            owner="${repo%/*}"
+            name="${repo#*/}"
+            if [ "$owner" = "." ] || [ "$owner" = ".." ] || [ "$name" = "." ] || [ "$name" = ".." ] || [[ "$ref" == *".."* ]] || [[ "$ref" == -* ]]; then
+              echo "::error::Disallowed ref or path traversal in deps spec '${spec}'"
+              exit 1
+            fi
+            target="../${name}"
+            rm -rf "$target"
+            echo "Cloning sibling dependency ${repo}@${ref} -> ${target}"
+            git clone --depth 1 --branch "$ref" -- "https://github.com/${repo}.git" "$target"
+          done
       - name: Verify SemVer parity
         if: inputs.version-file != ''
         env:
@@ -133,6 +170,34 @@ jobs:
           if [ -f .rules/sync.mjs ]; then
             node .rules/sync.mjs --check
           fi
+      - name: Run Atomic UI guard (ferro-architect)
+        if: inputs.atomic-guard
+        env:
+          ARCHITECT_VERSION: ${{ inputs.architect-version }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$ARCHITECT_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Invalid architect-version '${ARCHITECT_VERSION}' (expected X.Y.Z)"
+            exit 1
+          fi
+          if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
+            echo "::error::atomic-guard requires a macos-15 (Darwin arm64) runner"
+            exit 1
+          fi
+          ARCH_DIR="$(mktemp -d /tmp/ferro-architect.XXXXXX)"
+          trap 'rm -rf "$ARCH_DIR"' EXIT
+          TARBALL="ferro-architect-v${ARCHITECT_VERSION}-macos-arm64.tar.gz"
+          BASE_URL="https://github.com/Helms-AI/ferro-plugger/releases/download/v${ARCHITECT_VERSION}"
+          curl -fsSL -o "${ARCH_DIR}/${TARBALL}" "${BASE_URL}/${TARBALL}"
+          curl -fsSL -o "${ARCH_DIR}/SHA256SUMS.raw.txt" "${BASE_URL}/SHA256SUMS.txt"
+          awk -v f="$TARBALL" '$2 == f && $1 ~ /^[0-9a-fA-F]{64}$/ { print; found = 1 } END { exit !found }' \
+            "${ARCH_DIR}/SHA256SUMS.raw.txt" > "${ARCH_DIR}/SHA256SUMS.txt"
+          (cd "$ARCH_DIR" && shasum -a 256 -c SHA256SUMS.txt)
+          tar -xzf "${ARCH_DIR}/${TARBALL}" -C "$ARCH_DIR"
+          cp "${ARCH_DIR}/ferro-architect" /tmp/ferro-architect
+          chmod +x /tmp/ferro-architect
+          /tmp/ferro-architect --version
+          /tmp/ferro-architect audit-atomic --json .
       - name: Install Ferro toolchain
         if: inputs.install-ferro
         env:
@@ -234,6 +299,32 @@ jobs:
             echo "$branch already exists; skipping."
             echo "exists=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Clone pinned sibling dependencies for vendor build
+        if: inputs.deps != '' && steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
+        env:
+          DEPS: ${{ inputs.deps }}
+        working-directory: _source
+        run: |
+          set -euo pipefail
+          read -r -a dep_specs <<< "$DEPS"
+          for spec in "${dep_specs[@]}"; do
+            if ! printf '%s' "$spec" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[A-Za-z0-9_./-]+$'; then
+              echo "::error::Invalid deps spec '${spec}' (expected owner/repo@ref)"
+              exit 1
+            fi
+            repo="${spec%@*}"
+            ref="${spec#*@}"
+            owner="${repo%/*}"
+            name="${repo#*/}"
+            if [ "$owner" = "." ] || [ "$owner" = ".." ] || [ "$name" = "." ] || [ "$name" = ".." ] || [ "$name" = "_source" ] || [ "$name" = "_marketplace" ] || [[ "$ref" == *".."* ]] || [[ "$ref" == -* ]]; then
+              echo "::error::Disallowed ref or path traversal in deps spec '${spec}'"
+              exit 1
+            fi
+            target="../${name}"
+            rm -rf "$target"
+            echo "Cloning sibling dependency ${repo}@${ref} -> ${target}"
+            git clone --depth 1 --branch "$ref" -- "https://github.com/${repo}.git" "$target"
+          done
       - name: Install Ferro toolchain and validator
         if: steps.plan.outputs.action == 'vendor' && steps.open.outputs.exists != 'true'
         env:

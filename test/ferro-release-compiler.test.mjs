@@ -430,9 +430,9 @@ test("publish SHA256SUMS.txt step generates, verifies, and fails closed on missi
   }
 });
 
-test("VERSION and CHANGELOG.md stay in lockstep at 1.1.0", () => {
+test("VERSION and CHANGELOG.md stay in SemVer lockstep", () => {
   const version = readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim();
   const changelog = readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
-  assert.equal(version, "1.1.0");
+  assert.match(version, /^[0-9]+\.[0-9]+\.[0-9]+$/);
   assert.ok(changelog.includes(`## [${version}]`), `Expected CHANGELOG.md to contain ## [${version}]`);
 });
