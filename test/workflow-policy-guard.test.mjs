@@ -156,11 +156,78 @@ jobs:
   });
 });
 
-test("central repo self-check allows reusable workflow definitions", () => {
+test("compiler caller ferro.yml with release job calling ferro-release-compiler.yml@v1.1.0 and contents: write passes", () => {
+  const caller = `name: ferro
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  ferro:
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-compiler.yml@v1.1.0
+  plugin:
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.1.0
+    with:
+      plugin-path: plugin
+      marketplace: Helms-AI/ferro-marketplace
+      install-ferro: false
+      run-ferro-tests: false
+      runs-on: '"ubuntu-latest"'
+    secrets: inherit
+  release:
+    needs: [ferro, plugin]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-release-compiler.yml@v1.1.0
+    with:
+      seed-version: "0.2.0"
+`;
+  withTempWorkflows({ "ferro.yml": caller }, (wfDir) => {
+    const report = inspectWorkflowDirectory(wfDir, { repoProfile: "compiler" });
+    assert.equal(report.schema_version, 1);
+    assert.equal(report.ok, true);
+    assert.equal(report.repo_profile, "compiler");
+    assert.deepEqual(report.files, ["ferro.yml"]);
+    assert.deepEqual(report.violations, []);
+  });
+});
+
+test("release job with permissions: contents: write still rejects inline steps", () => {
+  const bad = `name: ferro
+on:
+  push:
+    branches: [main]
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-release-compiler.yml@v1.1.0
+    steps:
+      - run: gh release create v0.3.0
+`;
+  withTempWorkflows({ "ferro.yml": bad }, (wfDir) => {
+    const report = inspectWorkflowDirectory(wfDir, { repoProfile: "compiler" });
+    assert.equal(report.ok, false);
+    assert.ok(report.violations.some((v) => v.code === "INLINE_STEPS_FORBIDDEN"));
+    assert.ok(report.violations.some((v) => v.code === "INLINE_RUN_FORBIDDEN"));
+  });
+});
+
+test("central repo self-check allows reusable workflow definitions including ferro-release-compiler.yml", () => {
   withTempWorkflows(
     {
       "ci.yml": "name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
       "ferro-ci-lib.yml": "name: ferro-ci-lib\non: workflow_call\njobs:\n  verify:\n    runs-on: macos-15\n    steps:\n      - run: echo ok\n",
+      "ferro-release-compiler.yml": "name: ferro-release-compiler\non: workflow_call\njobs:\n  preflight:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
       "ferro-policy-guard.yml": "name: ferro-policy-guard\non: workflow_call\njobs:\n  workflow-policy-guard:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
     },
     (wfDir) => {

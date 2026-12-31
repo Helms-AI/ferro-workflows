@@ -155,7 +155,7 @@ function validateThinCallerYaml(file, content) {
       } else if (/^uses\s*:/.test(trimmed)) {
         currentJobUses = unquote(trimmed.replace(/^uses\s*:\s*/, ""));
       }
-    } else if (/^run\s*:/.test(trimmed)) {
+    } else if (/^(?:-\s+)?run\s*:/.test(trimmed)) {
       violations.push({
         code: "INLINE_RUN_FORBIDDEN",
         file,
