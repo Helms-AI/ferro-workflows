@@ -2,6 +2,13 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.5.0] - 2026-12-31
+
+### Changed
+- `ferro-ci-marketplace.yml` (`release` job): opens or updates one release pull request from `release/marketplace-next` and starts its checks, instead of pushing to protected `main`. It tags the version after that pull request merges.
+- Callers must grant `contents`, `pull-requests` and `actions` write, and `scripts/bump.mjs` must only commit (no tag, no push).
+- `ferro-ci-marketplace.yml` (`verify` job): runs every `test/*.test.mjs`, not only `vendor.test.mjs`.
+
 ## [1.4.0] - 2026-12-31
 
 ### Added

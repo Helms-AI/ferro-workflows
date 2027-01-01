@@ -18,7 +18,7 @@ permissions:
   packages: read
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.4.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.5.0
     with:
       ferro-version: "0.5.0"
       plugin-path: plugin
@@ -30,13 +30,13 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.4.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.5.0
     secrets: inherit
 ```
 
-## Available Reusable Workflows (`@v1.4.0` — Immutable SemVer Pins)
+## Available Reusable Workflows (`@v1.5.0` — Immutable SemVer Pins)
 
-Callers pin immutable SemVer tags (`@v1.4.0`, never force-moved floating tags) for reproducible CI, supply-chain safety, and compliance with `ferro-git-safety`.
+Callers pin immutable SemVer tags (`@v1.5.0`, never force-moved floating tags) for reproducible CI, supply-chain safety, and compliance with `ferro-git-safety`.
 
 | Workflow | Profile | Purpose |
 | :--- | :--- | :--- |
@@ -47,7 +47,7 @@ Callers pin immutable SemVer tags (`@v1.4.0`, never force-moved floating tags) f
 | `ferro-backmerge-develop.yml` | `all` | Automated GitFlow `main` → `develop` back-merge on push after green build (direct push fast path, protected-branch PR create/merge fallback, safe no-op without `develop`) |
 | `ferro-ci-plugin.yml` | `plugin` | Optional sibling `deps`, `atomic-guard` (`ferro-architect`), `ferro-pkg` fetch, build/test/strict-validate plugin (`0.5.0`) + automated vendor PR to `Helms-AI/ferro-marketplace` |
 | `ferro-ci-desktop.yml` | `desktop` | Multi-OS build/test (macOS ARM64, Linux ARM64, Windows x86_64) + vendor PR |
-| `ferro-ci-marketplace.yml` | `marketplace` | Unit tests, catalog parity, gitleaks, vendored-edit guard, `git-cliff` release |
+| `ferro-ci-marketplace.yml` | `marketplace` | Unit tests, catalog parity, gitleaks, vendored-edit guard, release pull request (`git-cliff`) and release tag |
 | `ferro-ci-rulebook-hub.yml` | `hub` | Validates `rulebook-hub.json`, packs, rules, and locked policies |
 
 ## Local Verification
