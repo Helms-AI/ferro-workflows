@@ -11,9 +11,9 @@ permissions:
   contents: read
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-rulebook-hub.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-rulebook-hub.yml@v1.6.0
     with:
-      workflows-ref: v1.5.1
+      workflows-ref: v1.6.0
 ```
 
 ## What it checks

@@ -18,7 +18,7 @@ permissions:
   packages: read
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.6.0
     with:
       ferro-version: "0.5.0"
       plugin-path: plugin
@@ -30,13 +30,13 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.6.0
     secrets: inherit
 ```
 
-## Available Reusable Workflows (`@v1.5.1` — Immutable SemVer Pins)
+## Available Reusable Workflows (`@v1.6.0` — Immutable SemVer Pins)
 
-Callers pin immutable SemVer tags (`@v1.5.1`, never force-moved floating tags) for reproducible CI, supply-chain safety, and compliance with `ferro-git-safety`.
+Callers pin immutable SemVer tags (`@v1.6.0`, never force-moved floating tags) for reproducible CI, supply-chain safety, and compliance with `ferro-git-safety`.
 
 | Workflow | Profile | Purpose |
 | :--- | :--- | :--- |

@@ -39,6 +39,10 @@ on:
         description: Run node .rules/sync.mjs --check when present
         type: boolean
         default: true
+      runs-on:
+        description: Runner JSON expression for the verify job. atomic-guard needs macOS.
+        type: string
+        default: '"macos-15"'
       workflows-ref:
         description: Ref of Helms-AI/ferro-workflows for policy guard
         type: string
@@ -46,6 +50,11 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  # A new commit cancels the older run of the same pull request. Pushes each get their own group, so they always finish.
+  group: ferro-ci-lib-${{ inputs.version-file }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   workflow-policy-guard:
@@ -69,7 +78,7 @@ jobs:
 
   verify:
     name: verify
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -169,9 +178,15 @@ jobs:
           FERRO_VERSION: ${{ inputs.ferro-version }}
         run: |
           set -euo pipefail
+          case "$(uname -s)-$(uname -m)" in
+            Darwin-arm64) PLATFORM=macos-arm64 ;;
+            Linux-x86_64) PLATFORM=linux-x86_64 ;;
+            Linux-aarch64) PLATFORM=linux-aarch64 ;;
+            *) echo "::error::No Ferro toolchain for $(uname -s)-$(uname -m)"; exit 1 ;;
+          esac
           FERRO_STAGE="$(mktemp -d /tmp/ferro-dist.XXXXXX)"
           trap 'rm -rf "$FERRO_STAGE"' EXIT
-          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" | tar -xz -C "$FERRO_STAGE"
+          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-${PLATFORM}.tar.gz" | tar -xz -C "$FERRO_STAGE"
           cp "${FERRO_STAGE}/ferro" /tmp/ferro
           chmod +x /tmp/ferro
           rm -f /tmp/ferro-pkg

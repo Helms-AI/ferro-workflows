@@ -17,7 +17,7 @@ One mistake can give more than one answer. A job with a `run` step breaks three 
 
 ## Versions it accepts
 
-After the `@`, you can write a version such as `v1.5.1`, `v1.5` or `v1`, the word `main`, or a full commit of 40 characters. Any other branch name is refused. [Which to choose](versions)
+After the `@`, you can write a version such as `v1.6.0`, `v1.5` or `v1`, the word `main`, or a full commit of 40 characters. Any other branch name is refused. [Which to choose](versions)
 
 ## Why so strict
 

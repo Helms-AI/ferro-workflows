@@ -2,6 +2,16 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.6.0] - 2027-01-01
+
+### Added
+- `ferro-ci-plugin.yml`: optional `swift-cache-paths` input. Pull requests reuse earlier Swift build output, and file times come from file contents so that Swift rebuilds only what changed. Pushes, including releases, still compile from nothing, and the `vendor` job never uses the cache.
+- `ferro-ci-lib.yml`: optional `runs-on` input (default `"macos-15"`) and the Linux Ferro toolchain, so portable projects can check pull requests on Linux. `atomic-guard` still needs macOS.
+- `test/ferro-ci-speed.test.mjs`.
+
+### Changed
+- `ferro-ci-lib.yml` and `ferro-ci-plugin.yml`: a new commit cancels the older run of the same pull request. Pushes are never cancelled.
+
 ## [1.5.1] - 2026-12-31
 
 ### Fixed

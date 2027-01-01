@@ -1,4 +1,4 @@
-// The guard itself: scripts/workflow-policy-guard.mjs from ferro-workflows 1.5.1, with types added.
+// The guard itself: scripts/workflow-policy-guard.mjs from ferro-workflows 1.6.0, with types added.
 
 export interface PolicyViolation { readonly code: string; readonly file: string; readonly message: string }
 

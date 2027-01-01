@@ -10,4 +10,4 @@ What doesn’t work yet.
 - **The marketplace** is fixed to Ferro’s own.
 - **Licence:** there is no licence file yet.
 
-These pages describe version 1.5.1, on 1 January 2027.
+These pages describe version 1.6.0, on 1 January 2027.

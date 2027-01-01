@@ -11,9 +11,9 @@ permissions:
   contents: read
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-lib.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-lib.yml@v1.6.0
     with:
-      workflows-ref: v1.5.1
+      workflows-ref: v1.6.0
       ferro-version: "0.5.2"
   backmerge:
     needs: [ferro]
@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.6.0
     secrets: inherit
 ```
 
@@ -43,6 +43,7 @@ jobs:
 | `ferro-version` | `0.5.0` | Pinned Helms-AI/ferro release version (without leading v) |
 | `deps` | empty | Space-separated pinned sibling repos (owner/repo@ref, e.g. Helms-AI/ferro-theme@v0.1.0) |
 | `atomic-guard` | `false` | Run ferro-architect audit-atomic --json . during verify |
+| `runs-on` | `"macos-15"` | Runner JSON expression for the verify job. atomic-guard needs macOS. |
 | `architect-version` | `0.5.0` | Pinned Helms-AI/ferro-plugger ferro-architect release version (without leading v) |
 | `version-file` | empty | Optional .ferro source file that must declare the VERSION string |
 | `pure-ferro-dirs` | `src tests` | Space-separated directories restricted strictly to *.ferro files |

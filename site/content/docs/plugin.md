@@ -12,9 +12,9 @@ permissions:
   packages: read
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.6.0
     with:
-      workflows-ref: v1.5.1
+      workflows-ref: v1.6.0
       ferro-version: "0.5.2"
       plugin-path: plugin
     secrets: inherit
@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.6.0
     secrets: inherit
 ```
 
@@ -52,6 +52,7 @@ jobs:
 | `ferro-version` | `0.5.0` | Pinned Helms-AI/ferro release version (without leading v) |
 | `deps` | empty | Space-separated pinned sibling repos (owner/repo@ref, e.g. Helms-AI/ferro-theme@v0.1.0) |
 | `atomic-guard` | `false` | Run ferro-architect audit-atomic --json . during verify |
+| `swift-cache-paths` | empty | Space-separated Swift build directories to reuse in pull requests (e.g. hosts/macos-swiftui/.build). Pushes always compile from nothing. |
 | `architect-version` | `0.5.0` | Pinned Helms-AI/ferro-plugger ferro-architect release version (without leading v) |
 | `plugin-path` | `plugin` | Directory containing .claude-plugin/plugin.json and vendor.json |
 | `marketplace` | `Helms-AI/ferro-marketplace` | Target marketplace repository |
