@@ -141,7 +141,7 @@ test("an existing tag is left alone, even when only the remote has it", (t) => {
   assert.equal(f.remote("v0.1.0^{commit}"), first);
 });
 
-test("a releasable commit opens a pull request and starts its checks", (t) => {
+test("a releasable commit opens a pull request that says how to start its checks", (t) => {
   const f = fixture(t);
   f.commit("chore: first");
   f.tag("v0.1.0");
@@ -152,7 +152,8 @@ test("a releasable commit opens a pull request and starts its checks", (t) => {
   assert.equal(f.remote(`${BRANCH}~1`), main);
   assert.equal(f.remote("v0.2.0"), "", "the tag waits for the merge");
   assert.match(f.gh(), /pr create .*--title chore\(release\): v0\.2\.0/);
-  assert.match(f.gh(), new RegExp(`workflow run ferro\\.yml .*--ref ${BRANCH}`));
+  assert.match(f.gh(), /Approve workflows to run/);
+  assert.doesNotMatch(f.gh(), /workflow run/, "GitHub ignores dispatched runs on pull requests");
 });
 
 test("an open release pull request is updated instead of duplicated", (t) => {
@@ -170,7 +171,6 @@ test("an open release pull request is updated instead of duplicated", (t) => {
   const calls = f.gh().slice(before);
   assert.match(calls, /pr edit 7 /);
   assert.doesNotMatch(calls, /pr create/);
-  assert.match(calls, /workflow run/);
 });
 
 test("nothing happens without a releasable commit", (t) => {
@@ -203,12 +203,12 @@ test("a pull request that cannot be opened fails the job", (t) => {
   f.commit("feat: one");
   const r = f.run(PR_STEP, { FAKE_CREATE_ERROR: "not permitted to create or approve pull requests" });
   assert.notEqual(r.status, 0);
-  assert.doesNotMatch(f.gh(), /workflow run/);
 });
 
-test("the release job can open pull requests, start checks and never overlaps itself", () => {
-  for (const scope of ["contents", "pull-requests", "actions"]) {
+test("the release job can open pull requests, has no spare permissions and never overlaps itself", () => {
+  for (const scope of ["contents", "pull-requests"]) {
     assert.match(RELEASE_JOB, new RegExp(`^      ${scope}: write$`, "m"));
   }
+  assert.doesNotMatch(RELEASE_JOB, /^      actions:/m);
   assert.match(RELEASE_JOB, /^    concurrency:$/m);
 });

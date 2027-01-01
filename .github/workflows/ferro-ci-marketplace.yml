@@ -95,7 +95,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -150,7 +149,7 @@ jobs:
           git checkout --quiet -B "$branch"
           node scripts/bump.mjs
           title=$(git log -1 --format=%s)
-          body="Prepared by \`scripts/bump.mjs\` from every change since ${last:-the first commit}. Merging this tags the release. New merges into main rebuild this branch, so do not edit it by hand."
+          body="Prepared by \`scripts/bump.mjs\` from every change since ${last:-the first commit}. Select **Approve workflows to run** to start the checks, then merge. Merging tags the release. New merges into main rebuild this branch, so do not edit it by hand."
           # Only this job writes to the branch, so replacing it is safe.
           git push --quiet --force origin "HEAD:refs/heads/$branch"
           number=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --state open --json number --jq '.[0].number // ""')
@@ -159,5 +158,3 @@ jobs:
           else
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body "$body"
           fi
-          # Pull requests opened with the workflow token do not start checks on their own.
-          gh workflow run ferro.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"

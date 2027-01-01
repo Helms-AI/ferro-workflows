@@ -2,6 +2,11 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [1.5.1] - 2026-12-31
+
+### Fixed
+- `ferro-ci-marketplace.yml` (`release` job): no longer starts a separate check run, because GitHub does not count it towards the pull request. The pull request now says to select **Approve workflows to run**. Callers no longer need `actions: write`.
+
 ## [1.5.0] - 2026-12-31
 
 ### Changed
