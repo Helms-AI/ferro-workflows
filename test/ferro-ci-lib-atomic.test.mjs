@@ -326,9 +326,9 @@ jobs:
   }
 });
 
-test("VERSION and CHANGELOG.md are bumped to 1.4.0 in lockstep", () => {
+test("VERSION and CHANGELOG.md are bumped to 1.5.0 in lockstep", () => {
   const version = readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim();
   const changelog = readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
-  assert.equal(version, "1.4.0");
-  assert.ok(changelog.includes("## [1.4.0]"), "Expected CHANGELOG.md to contain ## [1.4.0]");
+  assert.equal(version, "1.5.0");
+  assert.ok(changelog.includes("## [1.5.0]"), "Expected CHANGELOG.md to contain ## [1.5.0]");
 });
