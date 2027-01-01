@@ -9,7 +9,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon-32.png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" as="image" href="/images/line.avif" type="image/avif" />
+    <link rel="preload" as="image" href="/images/night.avif" type="image/avif" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
@@ -20,9 +20,16 @@
     </header>
     <main id="main">
       <section class="hero" aria-labelledby="title">
-        <div class="words"><h1 id="title">One file. Every check.</h1><p>Edit it, then push. The first gate is real.</p></div>
+        <div class="words"><h1 id="title"><span>One file.</span> <span>Every check.</span></h1><p>Edit it, then push. The first gate is real.</p></div>
         <div class="belt" data-at="0">
-          <div class="scene"><img src="/images/line.avif" width="1664" height="936" alt="" fetchpriority="high" /><span class="bar-hot"></span><img class="near" src="/images/line.avif" width="1664" height="936" alt="" /></div>
+          <div class="room" role="img" aria-label="A worker stands at a conveyor belt with five steel gates. Its head is the Ferro Workflows logo, a steel bracket with a red bar.">
+            <img src="/images/night.avif" width="2200" height="1238" alt="" fetchpriority="high" />
+            <img class="go" src="/images/night-go.avif" width="2200" height="1238" alt="" />
+            <img class="stop" src="/images/night-stop.avif" width="2200" height="1238" alt="" />
+            <span class="box"></span>
+            <img class="near posts" src="/images/night.avif" width="2200" height="1238" alt="" />
+            <img class="near worker" src="/images/night.avif" width="2200" height="1238" alt="" />
+          </div>
         </div>
         <form class="desk">
           <div class="paper">
@@ -51,8 +58,8 @@ jobs:
         <p class="alone"><a href="docs/plugin/">All the steps for a plugin</a></p>
       </section>
 
-      <section class="gauge" aria-labelledby="gauge-title">
-        <img src="/images/gauge.avif" width="936" height="1664" alt="A red-hot square steel bar sits exactly in the square notch of a steel gauge." loading="lazy" />
+      <section class="scene" aria-labelledby="gauge-title">
+        <div class="pic"><img src="/images/pack.avif" width="2200" height="1238" alt="The worker lowers a red steel cube into a square hole that it fits exactly." loading="lazy" /></div>
         <div class="words">
           <h2 id="gauge-title">It fits, or it doesn’t</h2>
           <p>A machinist’s gauge has no opinion. Neither has the guard: your file calls a shared workflow, or the check fails and says why.</p>
@@ -75,6 +82,8 @@ jobs:
       </section>
 
       <section class="end" aria-labelledby="end-title">
+        <img src="/images/end.avif" width="1200" height="1800" alt="The worker holds out a steel cube with glowing edges." loading="lazy" />
+        <div class="words">
         <h2 id="end-title">Get the file</h2>
         <p>Run this in your repository, then change the version file to yours.</p>
         <div class="code line"><pre tabindex="0"><code>curl -fsSL --create-dirs -o .github/workflows/ferro.yml https://raw.githubusercontent.com/Helms-AI/ferro-js/main/.github/workflows/ferro.yml</code></pre><button type="button" data-copy>Copy</button></div>
@@ -84,8 +93,9 @@ jobs:
           <a href="docs/own-repository/"><strong>Outside Helms AI</strong>What works for you.</a>
           <a href="docs/limits/"><strong>Known limits</strong>macOS only, and more.</a>
         </nav>
+        </div>
       </section>
     </main>
-    <footer><p>Ferro Workflows is made by Helms AI.</p><p><a href="https://github.com/Helms-AI/ferro-workflows">Source</a><a href="docs/limits/">Known limits</a><a href="https://ferro.helms.ai">More from Ferro</a></p></footer>
+    <footer><p>Ferro Workflows is made by Helms AI. Other names and logos belong to their owners.</p><p><a href="https://github.com/Helms-AI/ferro-workflows">Source</a><a href="docs/limits/">Known limits</a><a href="https://ferro.helms.ai">More from Ferro</a></p></footer>
   </body>
 </html>

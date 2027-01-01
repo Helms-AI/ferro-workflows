@@ -10,6 +10,8 @@ export interface SearchEntry { readonly page: string; readonly title: string; re
 
 const escaped = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plain = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+/** Ids that the page itself uses, so no heading may take one. */
+const PAGE_PARTS: ReadonlySet<string> = new Set(['search', 'results', 'content']);
 const slugged = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 function readPage(folder: string, slug: string, slugs: ReadonlySet<string>): DocPage {
@@ -23,7 +25,7 @@ function readPage(folder: string, slug: string, slugs: ReadonlySet<string>): Doc
         const html = this.parser.parseInline(tokens);
         const text = plain(html);
         let id = slugged(text);
-        while (headings.some(heading => heading.id === id)) id += '-2';
+        while (PAGE_PARTS.has(id) || headings.some(heading => heading.id === id)) id += '-2';
         headings.push({ id, text, depth });
         return `<h${depth} id="${id}"><a href="#${id}">${html}</a></h${depth}>\n`;
       },
