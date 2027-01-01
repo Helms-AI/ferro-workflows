@@ -9,7 +9,7 @@ After a release lands on `main`, this brings it back to `develop`.
     permissions:
       contents: write
       pull-requests: write
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.6.0
     secrets: inherit
 ```
 

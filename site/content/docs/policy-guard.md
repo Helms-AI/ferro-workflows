@@ -5,9 +5,9 @@ Runs [the guard](guard) as a workflow, with nothing else.
 ```yaml
 jobs:
   guard:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-policy-guard.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-policy-guard.yml@v1.6.0
     with:
-      workflows-ref: v1.5.1
+      workflows-ref: v1.6.0
 ```
 
 Every other workflow here runs the guard first, so you need this only for a repository with no Ferro code.

@@ -63,6 +63,10 @@ on:
         description: Claude Code CLI version used for strict validation
         type: string
         default: "2.1.339"
+      swift-cache-paths:
+        description: Space-separated Swift build directories to reuse in pull requests (e.g. hosts/macos-swiftui/.build). Pushes always compile from nothing.
+        type: string
+        default: ""
       workflows-ref:
         description: Ref of Helms-AI/ferro-workflows for policy guard
         type: string
@@ -81,6 +85,11 @@ on:
 permissions:
   contents: read
   packages: read
+
+concurrency:
+  # A new commit cancels the older run of the same pull request. Pushes each get their own group, so they always finish.
+  group: ferro-ci-plugin-${{ inputs.plugin-path }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   workflow-policy-guard:
@@ -137,6 +146,62 @@ jobs:
             echo "Cloning sibling dependency ${repo}@${ref} -> ${target}"
             git clone --depth 1 --branch "$ref" -- "https://github.com/${repo}.git" "$target"
           done
+      - name: Set source file times from their contents
+        if: inputs.swift-cache-paths != ''
+        env:
+          DEPS: ${{ inputs.deps }}
+        # Git gives every file a new time at checkout, so Swift would compile everything again.
+        # A time taken from the contents stays the same until the file changes.
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import { execFileSync } from "node:child_process";
+          import { lutimesSync } from "node:fs";
+          import { join } from "node:path";
+          const siblings = (process.env.DEPS ?? "").split(/\s+/).filter(Boolean)
+            .map((spec) => join("..", spec.split("@")[0].split("/")[1]));
+          for (const root of [".", ...siblings]) {
+            const list = execFileSync("git", ["-C", root, "ls-files", "-s", "-z"], { encoding: "utf8", maxBuffer: 1 << 28 });
+            for (const entry of list.split("\0").filter(Boolean)) {
+              const tab = entry.indexOf("\t");
+              const [mode, blob] = entry.slice(0, tab).split(" ");
+              if (mode === "160000") continue;
+              const time = 1_000_000_000 + parseInt(blob.slice(0, 7), 16);
+              lutimesSync(join(root, entry.slice(tab + 1)), time, time);
+            }
+          }
+          JS
+      - name: Choose Swift build cache
+        id: swift-cache
+        if: inputs.swift-cache-paths != ''
+        env:
+          CACHE_PATHS: ${{ inputs.swift-cache-paths }}
+          DEPS: ${{ inputs.deps }}
+        run: |
+          set -euo pipefail
+          read -r -a cache_paths <<< "$CACHE_PATHS"
+          for path in "${cache_paths[@]}"; do
+            if ! printf '%s' "$path" | grep -Eq '^[A-Za-z0-9_.][A-Za-z0-9_./-]*/\.build$' || [[ "/$path/" == *"/../"* ]]; then
+              echo "::error::Invalid swift-cache-paths entry '${path}' (expected a relative path that ends in /.build)"
+              exit 1
+            fi
+          done
+          # A different compiler, Xcode, folder or dependency version starts a new cache.
+          TOOLS="$(swift --version 2>/dev/null; xcodebuild -version; pwd; printf '%s\n' "$DEPS" "$CACHE_PATHS")"
+          DIGEST="$(printf '%s' "$TOOLS" | shasum -a 256 | cut -d ' ' -f 1)"
+          {
+            echo "prefix=swift-build-v1-${DIGEST}-"
+            echo "paths<<SWIFT_CACHE_PATHS"
+            printf '%s\n' "${cache_paths[@]}"
+            echo "SWIFT_CACHE_PATHS"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore Swift build cache
+        if: inputs.swift-cache-paths != '' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.swift-cache.outputs.paths }}
+          key: ${{ steps.swift-cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.swift-cache.outputs.prefix }}
       - name: Verify SemVer parity
         if: inputs.version-file != ''
         env:
@@ -252,6 +317,13 @@ jobs:
           if [ -n "$TEST_CMD" ]; then (cd "$PLUGIN_PATH" && sh -c "$TEST_CMD"); fi
           npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
           claude plugin validate --strict "$PLUGIN_PATH"
+      - name: Save Swift build cache
+        if: inputs.swift-cache-paths != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.swift-cache.outputs.paths }}
+          key: ${{ steps.swift-cache.outputs.prefix }}${{ github.sha }}
 
   vendor:
     name: vendor

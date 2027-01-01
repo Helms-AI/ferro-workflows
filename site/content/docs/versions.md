@@ -3,9 +3,9 @@
 Write the full version, in two places.
 
 ```yaml
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-lib.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-lib.yml@v1.6.0
     with:
-      workflows-ref: v1.5.1
+      workflows-ref: v1.6.0
 ```
 
 ## Why two
@@ -18,7 +18,7 @@ The first guard misses one thing: a `- run:` line inside a job. The newer one fi
 
 | You write | You get |
 | --- | --- |
-| `@v1.5.1` | That release |
+| `@v1.6.0` | That release |
 | A commit of 40 characters | Exactly that code. Nobody can move it |
 | `@v1` | The first release, 1.0.0. It doesn’t follow newer ones |
 | `@main` | Whatever is there today |

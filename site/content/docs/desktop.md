@@ -11,9 +11,9 @@ permissions:
   contents: read
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-desktop.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-desktop.yml@v1.6.0
     with:
-      workflows-ref: v1.5.1
+      workflows-ref: v1.6.0
     secrets: inherit
   backmerge:
     needs: [ferro]
@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.5.1
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v1.6.0
     secrets: inherit
 ```
 
