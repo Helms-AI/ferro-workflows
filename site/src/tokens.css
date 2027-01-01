@@ -1,0 +1,60 @@
+/* From the design system "Ferro" in Ferro Designer. Change values there, not here. */
+:root, [data-theme="dark"] {
+  --color-canvas: #0b0d12;
+  --color-surface: #131720;
+  --color-text-primary: #f1f5f9;
+  --color-accent: #dc2626;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --duration-fast: 120ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --color-elevated: #1c212e;
+  --color-border: #64748b;
+  --color-ink: #f1f5f9;
+  --color-ink-muted: #a9b4c5;
+  --color-accent-text: #fca5a5;
+  --color-accent-fill: color-mix(in oklab, #b91c1c, #000 9%);
+  --color-on-accent: #ffffff;
+  --font-display: Syne, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --elevation-0-bg: #0b0d12;
+  --elevation-1-bg: #131720;
+  --elevation-2-bg: #1c212e;
+  --elevation-3-bg: #242b3c;
+}
+
+[data-theme="light"] {
+  --color-canvas: #f1f5f9;
+  --color-surface: #ffffff;
+  --color-text-primary: #0f172a;
+  --color-accent: #b91c1c;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --duration-fast: 120ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --color-elevated: #e2e8f0;
+  --color-border: #64748b;
+  --color-ink: #0f172a;
+  --color-ink-muted: #3d4a5e;
+  --color-accent-text: #991b1b;
+  --color-accent-fill: color-mix(in oklab, #b91c1c, #000 9%);
+  --color-on-accent: #ffffff;
+  --font-display: Syne, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --elevation-0-bg: #f1f5f9;
+  --elevation-1-bg: #ffffff;
+  --elevation-2-bg: #e2e8f0;
+  --elevation-3-bg: #ffffff;
+}

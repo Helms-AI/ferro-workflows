@@ -1,0 +1,40 @@
+[
+  {
+    "title": "Start",
+    "pages": [
+      "start",
+      "guard",
+      "rules"
+    ]
+  },
+  {
+    "title": "Kinds of repository",
+    "pages": [
+      "library",
+      "plugin",
+      "desktop",
+      "compiler",
+      "marketplace",
+      "rulebook-hub"
+    ]
+  },
+  {
+    "title": "Shared jobs",
+    "pages": [
+      "back-merge",
+      "release-compiler",
+      "policy-guard"
+    ]
+  },
+  {
+    "title": "Good to know",
+    "pages": [
+      "versions",
+      "secrets",
+      "own-repository",
+      "enforce",
+      "problems",
+      "limits"
+    ]
+  }
+]
