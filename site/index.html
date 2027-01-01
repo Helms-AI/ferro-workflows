@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ferro Workflows: one file, and every repository gets the same checks</title>
+    <meta name="application-name" content="Ferro Workflows" />
+    <meta name="description" content="Shared GitHub Actions for Ferro projects. Add one file to a repository, and it gets the checks, the tests and the release." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/images/night.avif" type="image/avif" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+      <a class="name" href="#main"><svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M6 6H58V26H44V20H20V58H6ZM44 50H58V58H44Z"/><path fill="var(--color-accent)" d="M26 31H64V45H26Z"/></svg><span>Ferro Workflows</span></a>
+      <nav aria-label="Page"><a href="#kinds">Kinds</a><a href="docs/rules/">Rules</a><a href="docs/start/">Docs</a></nav>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="title">
+        <div class="words"><h1 id="title"><span>One file.</span> <span>Every check.</span></h1><p>Edit it, then push. The first gate is real.</p></div>
+        <div class="belt" data-at="0">
+          <div class="room" role="img" aria-label="A worker stands at a conveyor belt with five steel gates. Its head is the Ferro Workflows logo, a steel bracket with a red bar.">
+            <img src="/images/night.avif" width="2200" height="1238" alt="" fetchpriority="high" />
+            <img class="go" src="/images/night-go.avif" width="2200" height="1238" alt="" />
+            <img class="stop" src="/images/night-stop.avif" width="2200" height="1238" alt="" />
+            <span class="box"></span>
+            <img class="near posts" src="/images/night.avif" width="2200" height="1238" alt="" />
+            <img class="near worker" src="/images/night.avif" width="2200" height="1238" alt="" />
+          </div>
+        </div>
+        <form class="desk">
+          <div class="paper">
+            <label for="file">.github/workflows/ferro.yml</label>
+            <textarea id="file" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-describedby="answer">on: push
+jobs:
+  ferro:
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-ci-plugin.yml@v1.5.1
+    with:
+      plugin-path: plugin
+    secrets: inherit</textarea>
+          </div>
+          <div class="side">
+            <div class="acts"><button class="button" type="submit">Push it</button></div>
+            <p id="answer" role="status">It runs here, in your browser. Nothing is sent.</p>
+            <fieldset><legend>Or start from a file that breaks a rule</legend>
+              <div class="acts"><button type="button" class="quiet" data-file="steps">My own steps</button><button type="button" class="quiet" data-file="other">Someone else’s workflow</button><button type="button" class="quiet" data-file="good">The good one</button></div>
+            </fieldset>
+          </div>
+        </form>
+      </section>
+
+      <section class="gates" data-theme="light" aria-labelledby="gates-title">
+        <h2 id="gates-title">Five gates, and you wrote none of them</h2>
+        <ol><li style="--x:10.7%"><strong>The guard</strong><span>One file, and no steps of your own.</span></li><li style="--x:30.9%"><strong>The language</strong><span>Ferro’s own check, then your tests.</span></li><li style="--x:50.4%"><strong>The plugin</strong><span>It builds, and Claude Code accepts it.</span></li><li style="--x:69.7%"><strong>The marketplace</strong><span>A pull request with the new version.</span></li><li style="--x:89.5%"><strong>The way back</strong><span>The release goes back to develop.</span></li></ol>
+        <p class="alone"><a href="docs/plugin/">All the steps for a plugin</a></p>
+      </section>
+
+      <section class="scene" aria-labelledby="gauge-title">
+        <div class="pic"><img src="/images/pack.avif" width="2200" height="1238" alt="The worker lowers a red steel cube into a square hole that it fits exactly." loading="lazy" /></div>
+        <div class="words">
+          <h2 id="gauge-title">It fits, or it doesn’t</h2>
+          <p>A machinist’s gauge has no opinion. Neither has the guard: your file calls a shared workflow, or the check fails and says why.</p>
+          <p>Seventeen Ferro repositories have one such file each, and none has steps of its own.</p>
+          <p class="alone"><a href="docs/rules/">The eight answers it can give</a></p>
+        </div>
+      </section>
+
+      <section class="kinds" id="kinds" data-theme="light" aria-labelledby="kinds-title">
+        <h2 id="kinds-title">Pick what you build</h2>
+        <div class="wide" tabindex="0" role="region" aria-labelledby="kinds-title"><table><thead><tr><th scope="col">You build</th><th scope="col">You call</th><th scope="col">In use at</th></tr></thead><tbody><tr><th scope="row"><a href="docs/library/">A library</a></th><td><code>ferro-ci-lib.yml</code></td><td>Ferro JS, Ferro UI and four more</td></tr><tr><th scope="row"><a href="docs/plugin/">A plugin</a></th><td><code>ferro-ci-plugin.yml</code></td><td>FerroMemories, Ferro ACP and six more</td></tr><tr><th scope="row"><a href="docs/marketplace/">A marketplace</a></th><td><code>ferro-ci-marketplace.yml</code></td><td>Ferro Marketplace</td></tr><tr><th scope="row"><a href="docs/rulebook-hub/">A set of rules</a></th><td><code>ferro-ci-rulebook-hub.yml</code></td><td>The Ferro rules for agents</td></tr><tr><th scope="row"><a href="docs/desktop/">A desktop app</a></th><td><code>ferro-ci-desktop.yml</code></td><td>FerroDesktop</td></tr><tr><th scope="row"><a href="docs/compiler/">A compiler</a></th><td><code>ferro-ci-compiler.yml</code></td><td>The Ferro language</td></tr></tbody></table></div>
+      </section>
+
+      <section class="pin" aria-labelledby="pin-title">
+        <h2 id="pin-title">You choose when it changes.</h2>
+        <div class="pair">
+          <p>Write the version in your file. New checks reach you when you change that number, and not before.</p>
+          <p>Write it in two places: once for the workflow, and once for the guard. <a href="docs/versions/">Why there are two</a></p>
+        </div>
+      </section>
+
+      <section class="end" aria-labelledby="end-title">
+        <img src="/images/end.avif" width="1200" height="1800" alt="The worker holds out a steel cube with glowing edges." loading="lazy" />
+        <div class="words">
+        <h2 id="end-title">Get the file</h2>
+        <p>Run this in your repository, then change the version file to yours.</p>
+        <div class="code line"><pre tabindex="0"><code>curl -fsSL --create-dirs -o .github/workflows/ferro.yml https://raw.githubusercontent.com/Helms-AI/ferro-js/main/.github/workflows/ferro.yml</code></pre><button type="button" data-copy>Copy</button></div>
+        <nav class="next" aria-label="Documentation">
+          <a href="docs/start/"><strong>Start</strong>From an empty folder to two checks.</a>
+          <a href="docs/guard/"><strong>Check before you push</strong>The guard on your computer.</a>
+          <a href="docs/own-repository/"><strong>Outside Helms AI</strong>What works for you.</a>
+          <a href="docs/limits/"><strong>Known limits</strong>macOS only, and more.</a>
+        </nav>
+        </div>
+      </section>
+    </main>
+    <footer><p>Ferro Workflows is made by Helms AI. Other names and logos belong to their owners.</p><p><a href="https://github.com/Helms-AI/ferro-workflows">Source</a><a href="docs/limits/">Known limits</a><a href="https://ferro.helms.ai">More from Ferro</a></p></footer>
+  </body>
+</html>
