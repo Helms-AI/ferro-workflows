@@ -88,9 +88,17 @@ jobs:
 
 | Event | What runs |
 | --- | --- |
-| Pull request, or push to `develop` | `verify`: check versions, test, build and package a preview |
-| Push to `main` with a new `VERSION` | `verify`, then build, sign, inspect, publish and open the marketplace pull request |
-| Manual run with a preview name | The same, as a prerelease and without the marketplace |
+| Pull request, or push to `develop` | `test`: check versions, test, build and package a preview. `try`: start the Linux and Windows programs on those systems. `verify`: pass only if both did |
+| Push to `main` with a new `VERSION` | The same, then build, sign, inspect, publish and open the marketplace pull request |
+| Manual run with a preview name | The same as a release, as a prerelease and without the marketplace |
+
+`ferro.product.json` also lists the platforms, so each repository releases its own mix of macOS, Linux and Windows:
+
+```json
+"platforms": { "macos-arm64": "ready", "linux-x86_64": "ready", "windows-x86_64": "in-progress" }
+```
+
+`ready` platforms must pass, and are released. `in-progress` ones are built and tried, but never block a pull request and are never released.
 
 Only the `sign` job sees the signing key. It uses the `release` environment of the calling repository, and never starts a built program. **Set required reviewers on that environment before you add the secrets.** Without them, signing does not wait for approval.
 
