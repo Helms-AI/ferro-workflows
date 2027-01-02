@@ -50,6 +50,58 @@ Callers pin immutable SemVer tags (`@v1.6.0`, never force-moved floating tags) f
 | `ferro-ci-marketplace.yml` | `marketplace` | Unit tests, catalog parity, gitleaks, vendored-edit guard, release pull request (`git-cliff`) and release tag |
 | `ferro-ci-rulebook-hub.yml` | `hub` | Validates `rulebook-hub.json`, packs, rules, and locked policies |
 
+## One pipeline for every repository (`ferro-pipeline.yml`, from v2)
+
+Each repository describes itself in `ferro.product.json`, so this `ferro.yml` is the same file everywhere:
+
+```yaml
+name: ferro
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Name of a preview to sign and share, such as "Designer Scan"
+        type: string
+      branch:
+        description: Branch to build the preview from
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  ferro:
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2
+    secrets: inherit
+  backmerge:
+    needs: [ferro]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-backmerge-develop.yml@v2
+    secrets: inherit
+```
+
+| Event | What runs |
+| --- | --- |
+| Pull request, or push to `develop` | `verify`: check versions, test, build and package a preview |
+| Push to `main` with a new `VERSION` | `verify`, then build, sign, inspect, publish and open the marketplace pull request |
+| Manual run with a preview name | The same, as a prerelease and without the marketplace |
+
+Only the `sign` job sees the signing key. It uses the `release` environment of the calling repository, and never starts a built program. **Set required reviewers on that environment before you add the secrets.** Without them, signing does not wait for approval.
+
+| Secret in the `release` environment | Value |
+| --- | --- |
+| `FERRO_SIGNING_CERTIFICATE` | Developer ID Application certificate with its key, as a base64 `.p12` file |
+| `FERRO_SIGNING_PASSWORD` | Password of that `.p12` file |
+| `FERRO_NOTARY_KEY` | Contents of the App Store Connect API key (`.p8`) |
+| `FERRO_NOTARY_KEY_ID` | ID of that key |
+| `FERRO_NOTARY_ISSUER` | Issuer ID of that key |
+
 ## Local Verification
 
 ```sh

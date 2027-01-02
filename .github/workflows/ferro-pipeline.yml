@@ -1,0 +1,453 @@
+name: ferro-pipeline
+
+# The one pipeline for every Ferro repository. A repository describes itself in ferro.product.json,
+# so the calling ferro.yml is the same file everywhere. ferro-kit does the work, here and on a Mac.
+#
+# Every push and pull request: verify.
+# A push to main with a new VERSION: build, sign, inspect, publish, marketplace.
+# A manual run with a preview name: the same, without the marketplace.
+on:
+  workflow_call:
+    inputs:
+      workflows-ref:
+        description: Ref of Helms-AI/ferro-workflows for the policy guard. Only a test of an unreleased pipeline sets it.
+        type: string
+        default: v2
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new commit cancels the older run of the same pull request. Pushes each get their own group, so they always finish.
+  group: ferro-pipeline-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # One version of each tool for the whole family.
+  FERRO_VERSION: "0.5.2"
+  FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
+  FERRO_KIT_COMMIT: 41cf94ed52aea2e1b1effcf4f1c93a56b1d08be0
+  CLAUDE_CODE_VERSION: "2.1.339"
+
+jobs:
+  workflow-policy-guard:
+    name: workflow-policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: _caller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Helms-AI/ferro-workflows
+          ref: ${{ inputs.workflows-ref }}
+          path: _workflows
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check that the repository only calls central workflows
+        run: |
+          set -euo pipefail
+          PROFILE="$(jq -er '.profile' _caller/ferro.product.json)"
+          node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile "$PROFILE" --json
+
+  verify:
+    name: verify
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version of a build comes from the commits since the last tag.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - &tools
+        name: Install Ferro and ferro-kit
+        run: |
+          set -euo pipefail
+          TOOLS="$RUNNER_TEMP/ferro-tools"
+          mkdir -p "$TOOLS/kit"
+          curl -fsSL "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-macos-arm64.tar.gz" -o "$TOOLS/ferro.tar.gz"
+          echo "$FERRO_SHA256  $TOOLS/ferro.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$TOOLS/ferro.tar.gz" -C "$TOOLS"
+          git -C "$TOOLS/kit" init -q
+          git -C "$TOOLS/kit" fetch -q --depth 1 https://github.com/Helms-AI/ferro-kit.git "$FERRO_KIT_COMMIT"
+          git -C "$TOOLS/kit" checkout -q FETCH_HEAD
+          "$TOOLS/ferro" build "$TOOLS/kit/src" -o "$TOOLS/ferro-kit"
+          echo "$TOOLS" >> "$GITHUB_PATH"
+          echo "FERRO_BIN=$TOOLS/ferro" >> "$GITHUB_ENV"
+          echo "FERRO_KIT_CACHE=$RUNNER_TEMP/ferro-kit-cache" >> "$GITHUB_ENV"
+          "$TOOLS/ferro" --version
+          "$TOOLS/ferro-kit" --version
+      - name: Name the build cache
+        id: cache
+        run: |
+          set -euo pipefail
+          DIGEST="$( (swift --version 2>/dev/null; xcodebuild -version; jq -c '.siblings' ferro.product.json) | shasum -a 256 | cut -d ' ' -f 1)"
+          echo "prefix=ferro-kit-v1-${DIGEST}-" >> "$GITHUB_OUTPUT"
+      - name: Restore the build cache
+        # Pushes compile from nothing, so a released file never depends on a cache.
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.FERRO_KIT_CACHE }}
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.cache.outputs.prefix }}
+      - name: Check committed versions and Rulebook files
+        run: |
+          set -euo pipefail
+          ferro-kit check
+          if [ -f .rules/sync.mjs ]; then node .rules/sync.mjs --check; fi
+      - name: Fetch locked Ferro packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -f package.lock ]; then ferro pkg fetch --frozen; fi
+      - name: Test
+        run: ferro-kit test
+      - name: Build a preview, verify its versions and package it
+        env:
+          CONFIGURATION: ${{ github.event_name == 'pull_request' && '--debug' || '' }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          ferro-kit build --preview $CONFIGURATION --out "$RUNNER_TEMP/preview"
+          ferro-kit package --preview --out "$RUNNER_TEMP/preview"
+      - name: Validate the plugin
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/preview/plugin" ]; then
+            npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+            claude plugin validate --strict "$RUNNER_TEMP/preview/plugin"
+          fi
+      - name: Save the build cache
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.FERRO_KIT_CACHE }}
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+
+  plan:
+    name: plan
+    needs: [workflow-policy-guard, verify]
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.preview != '' &&
+       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
+    runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.plan.outputs.kind }}
+      files: ${{ steps.plan.outputs.files }}
+      plugin: ${{ steps.plan.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Decide what to publish
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          KIND=release
+          if [ "$EVENT" = workflow_dispatch ]; then
+            KIND=preview
+          elif git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            KIND=none
+            echo "v$VERSION is already released. Change VERSION to release again."
+          fi
+          FILES="$(jq -r '((.programs // []) | length > 0) or (.app != null)' ferro.product.json)"
+          if [ "$KIND" = preview ] && [ "$FILES" != true ]; then
+            echo "::error::This repository has no app or program to preview"
+            exit 1
+          fi
+          {
+            echo "kind=$KIND"
+            echo "files=$FILES"
+            echo "plugin=$(jq -r '.plugin // ""' ferro.product.json)"
+          } >> "$GITHUB_OUTPUT"
+
+  # Runs the repository's own code, so it has no secrets.
+  build:
+    name: build
+    needs: plan
+    if: needs.plan.outputs.kind != 'none' && needs.plan.outputs.files == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - *tools
+      - name: Build from nothing
+        env:
+          KIND: ${{ needs.plan.outputs.kind }}
+          PREVIEW: ${{ github.event.inputs.preview }}
+          BRANCH: ${{ github.event.inputs.branch }}
+        run: |
+          set -euo pipefail
+          OPTIONS=(--out "$RUNNER_TEMP/out")
+          if [ "$KIND" = preview ]; then
+            OPTIONS+=(--name "$PREVIEW")
+            if [ -n "$BRANCH" ]; then OPTIONS+=(--branch "$BRANCH"); fi
+          fi
+          ferro-kit build "${OPTIONS[@]}"
+          BUILT="$(jq -r '.version' "$RUNNER_TEMP/out/build.json")"
+          if [ "$KIND" = release ] && [ "$BUILT" != "$(tr -d '[:space:]' < VERSION)" ]; then
+            echo "::error::A release must come from a clean commit on main, but this build is $BUILT"
+            exit 1
+          fi
+          tar -czf "$RUNNER_TEMP/unsigned.tar.gz" -C "$RUNNER_TEMP" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/unsigned.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # The only job that sees the signing key. It waits for approval and never starts a built program.
+  sign:
+    name: sign
+    needs: [plan, build]
+    runs-on: macos-15
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The product file and the entitlements come from the branch that was built.
+          ref: ${{ needs.plan.outputs.kind == 'preview' && github.event.inputs.branch || github.sha }}
+          persist-credentials: false
+      - *tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}
+      - name: Sign, notarize and package
+        env:
+          FERRO_SIGNING_CERTIFICATE: ${{ secrets.FERRO_SIGNING_CERTIFICATE }}
+          FERRO_SIGNING_PASSWORD: ${{ secrets.FERRO_SIGNING_PASSWORD }}
+          FERRO_NOTARY_KEY: ${{ secrets.FERRO_NOTARY_KEY }}
+          FERRO_NOTARY_KEY_ID: ${{ secrets.FERRO_NOTARY_KEY_ID }}
+          FERRO_NOTARY_ISSUER: ${{ secrets.FERRO_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          for NAME in FERRO_SIGNING_CERTIFICATE FERRO_SIGNING_PASSWORD FERRO_NOTARY_KEY FERRO_NOTARY_KEY_ID FERRO_NOTARY_ISSUER; do
+            if [ -z "${!NAME}" ]; then
+              echo "::error::The release environment has no secret named $NAME"
+              exit 1
+            fi
+          done
+          KEYS="$(mktemp -d)"
+          KEYCHAIN="$KEYS/release.keychain-db"
+          trap 'security delete-keychain "$KEYCHAIN" 2>/dev/null || true; rm -rf "$KEYS"' EXIT
+          LOCK="$(openssl rand -hex 24)"
+          printf '%s' "$FERRO_SIGNING_CERTIFICATE" | base64 --decode > "$KEYS/certificate.p12"
+          printf '%s' "$FERRO_NOTARY_KEY" > "$KEYS/notary.p8"
+          security create-keychain -p "$LOCK" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$LOCK" "$KEYCHAIN"
+          security import "$KEYS/certificate.p12" -k "$KEYCHAIN" -P "$FERRO_SIGNING_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$LOCK" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::FERRO_SIGNING_CERTIFICATE holds no valid Developer ID Application certificate"
+            exit 1
+          fi
+          tar -xzf "$RUNNER_TEMP/unsigned.tar.gz" -C "$RUNNER_TEMP"
+          OPTIONS=(--out "$RUNNER_TEMP/out" --identity "$IDENTITY" --notary-key "$KEYS/notary.p8" --notary-key-id "$FERRO_NOTARY_KEY_ID" --notary-issuer "$FERRO_NOTARY_ISSUER")
+          ferro-kit sign "${OPTIONS[@]}"
+          ferro-kit package "${OPTIONS[@]}"
+          tar -czf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Opens the finished files as a person would, without secrets.
+  inspect:
+    name: inspect
+    needs: [plan, sign]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.kind == 'preview' && github.event.inputs.branch || github.sha }}
+          persist-credentials: false
+      - *tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed
+          path: ${{ runner.temp }}
+      - name: Check versions, signatures and checksums
+        run: |
+          set -euo pipefail
+          tar -xzf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP"
+          ferro-kit verify --out "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/out/packages"
+          shasum -a 256 -c SHA256SUMS.txt
+          for IMAGE in *.dmg; do
+            [ -e "$IMAGE" ] || continue
+            xcrun stapler validate "$IMAGE"
+            spctl --assess --type open --context context:primary-signature --verbose "$IMAGE"
+            MOUNT="$(mktemp -d)"
+            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$MOUNT" "$IMAGE"
+            for APP in "$MOUNT"/*.app; do
+              xcrun stapler validate "$APP"
+              spctl --assess --type execute --verbose "$APP"
+            done
+            hdiutil detach -quiet "$MOUNT"
+          done
+
+  publish:
+    name: publish
+    needs: [plan, build, sign, inspect]
+    # A library has no files, so build, sign and inspect are skipped for it.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.kind != 'none' &&
+      (needs.inspect.result == 'success' || needs.plan.outputs.files == 'false')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: ferro-publish-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.kind == 'preview' && github.event.inputs.branch || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.files == 'true'
+        with:
+          name: signed
+          path: ${{ runner.temp }}
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.plan.outputs.kind }}
+          FILES: ${{ needs.plan.outputs.files }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          TAG="v$VERSION"
+          TITLE="$(jq -r '.name' ferro.product.json) $VERSION"
+          NOTES="$RUNNER_TEMP/notes.md"
+          COMMIT="$(git rev-parse HEAD)"
+          OPTIONS=()
+          PACKAGES=()
+          if [ "$FILES" = true ]; then
+            tar -xzf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP"
+            PACKAGES=("$RUNNER_TEMP"/out/packages/*)
+          fi
+          if [ "$KIND" = preview ]; then
+            BUILD="$RUNNER_TEMP/out/build.json"
+            BUILT="$(jq -r '.version' "$BUILD")"
+            COMMIT="$(git rev-parse "$(jq -r '.commit' "$BUILD")^{commit}")"
+            # This tag does not start with "v", so it never counts as a release.
+            TAG="preview-$(jq -r '.command' "$BUILD")-${BUILT%%+*}"
+            TITLE="$(jq -r '.name' "$BUILD") $BUILT"
+            OPTIONS=(--prerelease)
+            echo "Preview of $(jq -r '.branch' "$BUILD"). It runs beside the normal app and keeps its own data." > "$NOTES"
+          else
+            awk -v heading="## [$VERSION]" 'index($0, heading) == 1 { found = 1; next } found && /^## / { exit } found' CHANGELOG.md > "$NOTES"
+            if ! grep -q '[^[:space:]]' "$NOTES"; then
+              echo "::error::CHANGELOG.md has nothing under [$VERSION]"
+              exit 1
+            fi
+          fi
+          # A draft stays hidden and has no tag, so a stopped run can start again without a half release.
+          STATE="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || echo missing)"
+          if [ "$STATE" = false ]; then
+            echo "$TAG is already published."
+            exit 0
+          fi
+          if [ "$STATE" = missing ]; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$COMMIT" --title "$TITLE" --notes-file "$NOTES" ${OPTIONS[@]+"${OPTIONS[@]}"}
+          fi
+          if [ "${#PACKAGES[@]}" -gt 0 ]; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${PACKAGES[@]}"
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  # Uses the signed files that were just published. Nothing is built again.
+  marketplace:
+    name: marketplace
+    needs: [plan, publish]
+    if: needs.plan.outputs.kind == 'release' && needs.plan.outputs.plugin != '' && needs.plan.outputs.files == 'true' && !cancelled() && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      MARKETPLACE: Helms-AI/ferro-marketplace
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed
+          path: ${{ runner.temp }}
+      - name: Get a short-lived marketplace token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: Iv23liEkKfttVocqufEl
+          private-key: ${{ secrets.HELMS_MARKETPLACE_APP_PRIVATE_KEY }}
+          owner: Helms-AI
+          repositories: ferro-marketplace
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MARKETPLACE }}
+          token: ${{ steps.app.outputs.token }}
+          path: _marketplace
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Open the marketplace pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          tar -xzf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP"
+          SOURCE="$RUNNER_TEMP/out/plugin"
+          PLAN="$(node _marketplace/scripts/vendor.mjs plan --source "$SOURCE" --marketplace _marketplace)"
+          value() { printf '%s\n' "$PLAN" | sed -n "s/^$1=//p"; }
+          NAME="$(value name)"
+          VERSION="$(value version)"
+          PREVIOUS="$(value previous)"
+          if [ "$(value action)" != vendor ]; then
+            echo "The marketplace already has $NAME $VERSION."
+            exit 0
+          fi
+          BRANCH="vendor/$NAME-$VERSION"
+          export NAME VERSION
+          cd _marketplace
+          if [ -n "$(gh pr list --repo "$MARKETPLACE" --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            echo "A pull request for $NAME $VERSION is already open."
+            exit 0
+          fi
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -B "$BRANCH"
+          node scripts/vendor.mjs vendor --source "$SOURCE" --marketplace . --sha "$GITHUB_SHA" --skip-build
+          git add -A
+          TITLE="$(value type): deploy $NAME $VERSION"
+          BODY="Adds $NAME $VERSION (was ${PREVIOUS:-nothing}) from $GITHUB_REPOSITORY@${GITHUB_SHA::7}. These are the same signed files as in the GitHub Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          git commit -q -m "$TITLE" -m "$BODY"
+          # A branch without a pull request is left from a run that stopped here.
+          git push -q --force-with-lease origin "$BRANCH"
+          gh pr create --repo "$MARKETPLACE" --head "$BRANCH" --title "$TITLE" --body "$BODY"
