@@ -98,6 +98,27 @@ test("a Go repository gets the family's Go, checked every time", () => {
   assert.match(pipeline, /\$GO_SHA256  \$FILE" \| shasum -a 256 -c -/);
 });
 
+test("a .NET repository gets the family's .NET, checked every time", () => {
+  assert.match(pipeline, /DOTNET_SHA512: [0-9a-f]{128}$/m);
+  for (const name of ["test", "build"]) assert.match(job(name), /[*&]dotnet\b/);
+  assert.match(pipeline, /\$DOTNET_SHA512  \$FILE" \| shasum -a 512 -c -/);
+});
+
+test("a stuck job stops by itself", () => {
+  for (const name of ["workflow-policy-guard", "test", "try", "verify", "plan", "build", "sign", "inspect", "inspect-others", "publish", "marketplace"]) {
+    assert.match(job(name), /^ {4}timeout-minutes: \d+$/m, name);
+  }
+});
+
+test("only signing sees an app's sign-in credentials, and a repository may have none", () => {
+  const names = ["GOOGLE", "ONEDRIVE", "DROPBOX", "BOX"].flatMap((name) => [`FERRO_OAUTH_${name}_CLIENT_ID`, `FERRO_OAUTH_${name}_CLIENT_SECRET`]);
+  for (const name of names) {
+    assert.ok(job("sign").includes(`${name}: \${{ secrets.${name} }}`), name);
+    assert.equal(pipeline.split(`secrets.${name} }}`).length, 2, name);
+  }
+  assert.doesNotMatch(script("Sign, notarize and package"), /FERRO_OAUTH/);
+});
+
 test("the ruleset's required check names stay the same", () => {
   assert.match(pipeline, /^ {4}name: workflow-policy-guard$/m);
   assert.match(pipeline, /^ {4}name: verify$/m);

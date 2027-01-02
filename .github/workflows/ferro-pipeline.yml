@@ -23,19 +23,23 @@ env:
   # One version of each tool for the whole family.
   FERRO_VERSION: "0.5.2"
   FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
-  FERRO_KIT_COMMIT: f51c34767772d791e23ed2dbbd63640036132e41
+  FERRO_KIT_COMMIT: 15f842ccc56a978288b18e18f4c57fabf3a0730c
   # Links the Linux and Windows programs.
   ZIG_VERSION: "0.17.1"
   ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
   # Installed only for a repository with a go.mod.
   GO_VERSION: "1.27.5"
   GO_SHA256: fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
+  # Installed only for a repository with a .csproj. It also builds programs for older .NET versions.
+  DOTNET_VERSION: "10.0.405"
+  DOTNET_SHA512: 4930fde3d05c805ea811953d18fdad639dc5b06d865a24a5cbfa19552ec136b5cd30795d73c9cac5df4ec7e3f8c9236df154d2edb3ee3adbee0156f674cf4543
   CLAUDE_CODE_VERSION: "2.1.339"
 
 jobs:
   workflow-policy-guard:
     name: workflow-policy-guard
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,6 +64,7 @@ jobs:
   test:
     name: test
     runs-on: macos-15
+    timeout-minutes: 45
     outputs:
       others: ${{ steps.platforms.outputs.others }}
     steps:
@@ -102,6 +107,22 @@ jobs:
           echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
           # Go may not fetch another version of itself.
           echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+      - &dotnet
+        name: Install .NET
+        if: hashFiles('**/*.csproj') != ''
+        run: |
+          set -euo pipefail
+          FILE="$RUNNER_TEMP/dotnet.tar.gz"
+          curl -fsSL --retry 3 --proto '=https' "https://builds.dotnet.microsoft.com/dotnet/Sdk/$DOTNET_VERSION/dotnet-sdk-$DOTNET_VERSION-osx-arm64.tar.gz" -o "$FILE"
+          echo "$DOTNET_SHA512  $FILE" | shasum -a 512 -c -
+          mkdir -p "$RUNNER_TEMP/dotnet"
+          tar -xzf "$FILE" -C "$RUNNER_TEMP/dotnet"
+          echo "$RUNNER_TEMP/dotnet" >> "$GITHUB_PATH"
+          {
+            echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet"
+            echo "DOTNET_CLI_TELEMETRY_OPTOUT=1"
+            echo "DOTNET_NOLOGO=1"
+          } >> "$GITHUB_ENV"
       - &platforms
         name: List the platforms
         id: platforms
@@ -221,6 +242,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(needs.test.outputs.others) }}
     runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 15
     continue-on-error: ${{ !matrix.target.ready }}
     env:
       PLATFORM: ${{ matrix.target.platform }}
@@ -273,6 +295,7 @@ jobs:
     needs: [test, try]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require every ready platform
         env:
@@ -296,6 +319,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.event.inputs.preview != '' &&
        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       kind: ${{ steps.plan.outputs.kind }}
       files: ${{ steps.plan.outputs.files }}
@@ -349,6 +373,7 @@ jobs:
     needs: plan
     if: "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.kind != 'none' && needs.plan.outputs.files == 'true'"
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -357,6 +382,7 @@ jobs:
           persist-credentials: false
       - *tools
       - *go
+      - *dotnet
       - *platforms
       - *zig-cache
       - *zig
@@ -395,6 +421,7 @@ jobs:
     needs: [plan, build]
     if: "!cancelled() && needs.build.result == 'success' && needs.plan.outputs.mac == 'true'"
     runs-on: macos-15
+    timeout-minutes: 120
     environment: release
     steps:
       - uses: actions/checkout@v4
@@ -414,6 +441,15 @@ jobs:
           FERRO_NOTARY_KEY: ${{ secrets.FERRO_NOTARY_KEY }}
           FERRO_NOTARY_KEY_ID: ${{ secrets.FERRO_NOTARY_KEY_ID }}
           FERRO_NOTARY_ISSUER: ${{ secrets.FERRO_NOTARY_ISSUER }}
+          # Sign-in credentials that an app may carry. ferro-kit adds the ones that ferro.product.json names.
+          FERRO_OAUTH_GOOGLE_CLIENT_ID: ${{ secrets.FERRO_OAUTH_GOOGLE_CLIENT_ID }}
+          FERRO_OAUTH_GOOGLE_CLIENT_SECRET: ${{ secrets.FERRO_OAUTH_GOOGLE_CLIENT_SECRET }}
+          FERRO_OAUTH_ONEDRIVE_CLIENT_ID: ${{ secrets.FERRO_OAUTH_ONEDRIVE_CLIENT_ID }}
+          FERRO_OAUTH_ONEDRIVE_CLIENT_SECRET: ${{ secrets.FERRO_OAUTH_ONEDRIVE_CLIENT_SECRET }}
+          FERRO_OAUTH_DROPBOX_CLIENT_ID: ${{ secrets.FERRO_OAUTH_DROPBOX_CLIENT_ID }}
+          FERRO_OAUTH_DROPBOX_CLIENT_SECRET: ${{ secrets.FERRO_OAUTH_DROPBOX_CLIENT_SECRET }}
+          FERRO_OAUTH_BOX_CLIENT_ID: ${{ secrets.FERRO_OAUTH_BOX_CLIENT_ID }}
+          FERRO_OAUTH_BOX_CLIENT_SECRET: ${{ secrets.FERRO_OAUTH_BOX_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           for NAME in FERRO_SIGNING_CERTIFICATE FERRO_SIGNING_PASSWORD FERRO_NOTARY_KEY FERRO_NOTARY_KEY_ID FERRO_NOTARY_ISSUER; do
@@ -457,6 +493,7 @@ jobs:
     needs: [plan, sign]
     if: "!cancelled() && needs.sign.result == 'success'"
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -498,6 +535,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(needs.plan.outputs.others) }}
     runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 15
     env:
       PLATFORM: ${{ matrix.target.platform }}
       ARCHIVE: files.tar.gz
@@ -517,6 +555,7 @@ jobs:
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       (needs.build.result == 'success' || needs.plan.outputs.files != 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     concurrency:
@@ -587,6 +626,7 @@ jobs:
     needs: [plan, publish]
     if: needs.plan.outputs.kind == 'release' && needs.plan.outputs.plugin != '' && needs.plan.outputs.files == 'true' && !cancelled() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       MARKETPLACE: Helms-AI/${{ needs.plan.outputs.marketplace }}
     steps:
