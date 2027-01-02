@@ -78,7 +78,7 @@ permissions:
 
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.4.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.5.0
     secrets: inherit
 ```
 
@@ -95,6 +95,8 @@ jobs:
 ```
 
 `ready` platforms must pass, and are released. `in-progress` ones are built and tried, but never block a pull request and are never released.
+
+Every program starts once on its own kind of computer. Longer tests for Linux and Windows go in `platform_tests`, and run there too.
 
 Only the `sign` job sees the signing key. It uses the `release` environment of the calling repository, and never starts a built program. **Set required reviewers on that environment before you add the secrets.** Without them, signing does not wait for approval.
 

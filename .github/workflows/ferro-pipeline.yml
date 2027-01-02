@@ -23,7 +23,7 @@ env:
   # One version of each tool for the whole family.
   FERRO_VERSION: "0.5.2"
   FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
-  FERRO_KIT_COMMIT: 15f842ccc56a978288b18e18f4c57fabf3a0730c
+  FERRO_KIT_COMMIT: 2cec3941a2c57e0e29be570100cba491756f8c08
   # Links the Linux and Windows programs.
   ZIG_VERSION: "0.17.1"
   ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
@@ -153,18 +153,22 @@ jobs:
             echo "mac=$(jq 'any(.platform == "macos-arm64" and .ready)' <<< "$LIST")"
             echo "ready=$(jq 'any(.ready)' <<< "$LIST")"
             echo "in_progress=$(jq 'any(.ready | not)' <<< "$LIST")"
+            # A library can publish files without any program, such as a WebAssembly module.
+            echo "files=$(jq --argjson list "$LIST" '($list | any(.ready)) or ((.built_files // []) + (.release_files // []) | length > 0)' ferro.product.json)"
           } >> "$GITHUB_OUTPUT"
           echo "CROSS=$(jq 'any(.platform != "macos-arm64")' <<< "$LIST")" >> "$GITHUB_ENV"
+          # Built files may need its linker too.
+          echo "NEEDS_ZIG=$(jq --argjson list "$LIST" '($list | any(.platform != "macos-arm64")) or ((.built_files // []) | length > 0)' ferro.product.json)" >> "$GITHUB_ENV"
       - &zig-cache
         name: Keep the Zig download
-        if: env.CROSS == 'true'
+        if: env.NEEDS_ZIG == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/zig.tar.xz
           key: zig-${{ env.ZIG_SHA256 }}
       - &zig
         name: Install Zig
-        if: env.CROSS == 'true'
+        if: env.NEEDS_ZIG == 'true'
         run: |
           set -euo pipefail
           FILE="$RUNNER_TEMP/zig.tar.xz"
@@ -255,7 +259,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(needs.test.outputs.others) }}
     runs-on: ${{ matrix.target.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     continue-on-error: ${{ !matrix.target.ready }}
     env:
       PLATFORM: ${{ matrix.target.platform }}
@@ -301,6 +305,27 @@ jobs:
             echo "::error::The build holds no program for $PLATFORM"
             exit 1
           fi
+
+      - name: Get the repository's tests
+        uses: actions/checkout@v4
+        with:
+          path: repo
+          persist-credentials: false
+      - name: Run the repository's tests for this platform
+        working-directory: repo
+        shell: bash
+        run: |
+          set -euo pipefail
+          FERRO_BUILT="$RUNNER_TEMP/files"
+          if [ -f "$FERRO_BUILT/out/build.json" ]; then FERRO_BUILT="$FERRO_BUILT/out"; fi
+          export FERRO_BUILT
+          COUNT="$(jq --arg platform "$PLATFORM" '.platform_tests[$platform] // [] | length' ferro.product.json | tr -d '\r')"
+          for ((I = 0; I < COUNT; I++)); do
+            WORDS=()
+            while IFS= read -r WORD; do WORDS+=("$WORD"); done < <(jq -r --arg platform "$PLATFORM" --argjson i "$I" '.platform_tests[$platform][$i][]' ferro.product.json | tr -d '\r')
+            echo "${WORDS[*]}"
+            "${WORDS[@]}" < /dev/null
+          done
 
   # The ruleset requires this name. It stands for every check of a ready platform.
   verify:
@@ -351,8 +376,8 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
-          # Without a ready platform, a release has notes but no files.
-          FILES: ${{ steps.platforms.outputs.ready }}
+          # Without any file to publish, a release is a tag with notes.
+          FILES: ${{ steps.platforms.outputs.files }}
         run: |
           set -euo pipefail
           VERSION="$(tr -d '[:space:]' < VERSION)"
@@ -364,7 +389,7 @@ jobs:
             echo "v$VERSION is already released. Change VERSION to release again."
           fi
           if [ "$KIND" = preview ] && [ "$FILES" != true ]; then
-            echo "::error::This repository has no ready platform to preview"
+            echo "::error::This repository has no files to preview"
             exit 1
           fi
           # Plugins for Ferro users go to ferro-marketplace. Only these two can be chosen.
