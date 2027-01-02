@@ -557,7 +557,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The only job that sees the signing key. It waits for approval and never starts a built program.
+  # The only job that sees the signing key. Merging to main is the approval. It never starts a built program.
   sign:
     name: sign
     needs: [plan, build]

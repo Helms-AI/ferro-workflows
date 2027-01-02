@@ -182,7 +182,7 @@ test("the old architect program is not downloaded", () => {
   assert.doesNotMatch(pipeline, /architect/i);
 });
 
-test("only the sign job sees the signing key, and it waits for approval", () => {
+test("only the sign job sees the signing key, from the release environment", () => {
   for (const name of ["workflow-policy-guard", "test", "try", "verify", "plan", "build", "inspect", "inspect-others"]) assert.doesNotMatch(job(name), /secrets\./, name);
   for (const name of ["publish", "marketplace"]) assert.doesNotMatch(job(name), /FERRO_(SIGNING|NOTARY)/, name);
   assert.match(job("sign"), /^ {4}environment: release$/m);

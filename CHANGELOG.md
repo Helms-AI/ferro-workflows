@@ -6,6 +6,7 @@ All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](h
 
 ### Added
 - A private repository can build against a private sibling. A separate job reads it with a short-lived, read-only token and runs no project code.
+- Releases are signed without a separate approval. Merging to `main` is the approval, and only `main` and `develop` can use the signing key.
 - Programs inside plugins that an app carries are signed, so Apple accepts the app.
 - `ferro-automation.yml` runs every hour and does the routine work in every Ferro repository: version updates, and one release pull request that is always up to date. People only commit, open pull requests and merge.
 
