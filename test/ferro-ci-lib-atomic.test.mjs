@@ -326,9 +326,9 @@ jobs:
   }
 });
 
-test("VERSION and CHANGELOG.md are bumped to 1.6.0 in lockstep", () => {
+test("the newest CHANGELOG.md section is for VERSION", () => {
   const version = readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim();
   const changelog = readFileSync(join(REPO_ROOT, "CHANGELOG.md"), "utf8");
-  assert.equal(version, "1.6.0");
-  assert.ok(changelog.includes("## [1.6.0]"), "Expected CHANGELOG.md to contain ## [1.6.0]");
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(changelog.match(/^## \[(\d[^\]]*)\]/m)?.[1], version);
 });

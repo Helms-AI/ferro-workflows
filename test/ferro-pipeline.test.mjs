@@ -67,10 +67,35 @@ function publish(dir, env) {
 }
 
 test("callers need no settings of their own, so every ferro.yml can be the same file", () => {
-  const inputs = pipeline.slice(pipeline.indexOf("    inputs:"), pipeline.indexOf("\npermissions:"));
-  const names = [...inputs.matchAll(/^ {6}([a-z-]+):$/gm)].map((match) => match[1]);
-  assert.deepEqual(names, ["workflows-ref"]);
-  assert.match(inputs, /default: v2/);
+  assert.doesNotMatch(pipeline, /^ {4}inputs:/m);
+});
+
+const standard = readFileSync(new URL("../templates/ferro.yml", import.meta.url), "utf8");
+const version = readFileSync(new URL("../VERSION", import.meta.url), "utf8").trim();
+
+test("the standard ferro.yml names this version once, and nothing else is pinned", () => {
+  const pins = standard.match(/@[^\s]+/g);
+  assert.deepEqual(pins, [`@v${version}`]);
+  assert.doesNotMatch(standard, /with:|workflows-ref/);
+});
+
+test("the guard runs from the same commit as the pipeline", () => {
+  const guard = job("workflow-policy-guard");
+  assert.match(guard, /repository: \$\{\{ job\.workflow_repository \}\}/);
+  assert.match(guard, /ref: \$\{\{ job\.workflow_sha \}\}/);
+});
+
+test("main goes back into develop only after nothing failed", () => {
+  const backmerge = job("backmerge");
+  assert.match(backmerge, /uses: \.\/\.github\/workflows\/ferro-backmerge-develop\.yml/);
+  assert.match(backmerge, /!contains\(needs\.\*\.result, 'failure'\)/);
+  assert.match(backmerge, /needs\.verify\.result == 'success'/);
+});
+
+test("a Go repository gets the family's Go, checked every time", () => {
+  assert.match(pipeline, /GO_SHA256: [0-9a-f]{64}/);
+  for (const name of ["test", "build"]) assert.match(job(name), /\*?&?go\b/);
+  assert.match(pipeline, /\$GO_SHA256  \$FILE" \| shasum -a 256 -c -/);
 });
 
 test("the ruleset's required check names stay the same", () => {

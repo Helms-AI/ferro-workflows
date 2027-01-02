@@ -10,11 +10,6 @@ name: ferro-pipeline
 # A manual run with a preview name: the same, without the marketplace.
 on:
   workflow_call:
-    inputs:
-      workflows-ref:
-        description: Ref of Helms-AI/ferro-workflows for the policy guard. Only a test of an unreleased pipeline sets it.
-        type: string
-        default: v2
 
 permissions:
   contents: read
@@ -32,6 +27,9 @@ env:
   # Links the Linux and Windows programs.
   ZIG_VERSION: "0.17.1"
   ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+  # Installed only for a repository with a go.mod.
+  GO_VERSION: "1.27.5"
+  GO_SHA256: fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
   CLAUDE_CODE_VERSION: "2.1.339"
 
 jobs:
@@ -45,8 +43,9 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: Helms-AI/ferro-workflows
-          ref: ${{ inputs.workflows-ref }}
+          # The commit that this pipeline itself comes from, so a caller names one version only.
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: _workflows
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -91,6 +90,18 @@ jobs:
           echo "FERRO_KIT_CACHE=$RUNNER_TEMP/ferro-kit-cache" >> "$GITHUB_ENV"
           "$TOOLS/ferro" --version
           "$TOOLS/ferro-kit" --version
+      - &go
+        name: Install Go
+        if: hashFiles('**/go.mod') != ''
+        run: |
+          set -euo pipefail
+          FILE="$RUNNER_TEMP/go.tar.gz"
+          curl -fsSL --retry 3 --proto '=https' "https://go.dev/dl/go$GO_VERSION.darwin-arm64.tar.gz" -o "$FILE"
+          echo "$GO_SHA256  $FILE" | shasum -a 256 -c -
+          tar -xzf "$FILE" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
+          # Go may not fetch another version of itself.
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
       - &platforms
         name: List the platforms
         id: platforms
@@ -345,6 +356,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - *tools
+      - *go
       - *platforms
       - *zig-cache
       - *zig
@@ -636,3 +648,16 @@ jobs:
           # A branch without a pull request is left from a run that stopped here.
           git push -q --force-with-lease origin "$BRANCH"
           gh pr create --repo "$MARKETPLACE" --head "$BRANCH" --title "$TITLE" --body "$BODY"
+
+  # A release goes back into develop, unless something failed.
+  backmerge:
+    name: backmerge
+    needs: [workflow-policy-guard, verify, publish, marketplace]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.verify.result == 'success' && !contains(needs.*.result, 'failure')
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/ferro-backmerge-develop.yml
+    secrets: inherit
