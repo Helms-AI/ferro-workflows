@@ -63,8 +63,83 @@ jobs:
           PROFILE="$(jq -er '.profile' _caller/ferro.product.json)"
           node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile "$PROFILE" --json
 
+  # Reads private siblings for a private repository. It never runs project code, because the marketplace app's key
+  # can write. The jobs that do run project code get only the files.
+  siblings:
+    name: siblings
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      private: ${{ steps.find.outputs.private }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Find private siblings
+        id: find
+        run: |
+          set -euo pipefail
+          PRIVATE=""
+          while IFS= read -r REPOSITORY; do
+            # Without an account, GitHub shows only public repositories.
+            if ! GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote --exit-code "https://github.com/$REPOSITORY.git" HEAD > /dev/null 2>&1; then
+              PRIVATE="$PRIVATE${PRIVATE:+,}${REPOSITORY#Helms-AI/}"
+            fi
+          done < <(jq -r '.siblings // [] | .[] | split("@")[0]' ferro.product.json)
+          echo "private=$PRIVATE" >> "$GITHUB_OUTPUT"
+      - name: Get a short-lived token that can only read them
+        id: app
+        if: steps.find.outputs.private != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: Iv23liEkKfttVocqufEl
+          private-key: ${{ secrets.HELMS_MARKETPLACE_APP_PRIVATE_KEY }}
+          owner: Helms-AI
+          repositories: ${{ steps.find.outputs.private }}
+          permission-contents: read
+      - name: Fetch private siblings
+        if: steps.find.outputs.private != ''
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          PRIVATE: ${{ steps.find.outputs.private }}
+        run: |
+          set -euo pipefail
+          BASIC="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$BASIC"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $BASIC"
+          mkdir -p "$RUNNER_TEMP/cache/siblings"
+          IFS=',' read -ra NAMES <<< "$PRIVATE"
+          for NAME in "${NAMES[@]}"; do
+            SIBLING="$(jq -r --arg name "Helms-AI/$NAME" '.siblings[] | select(split("@")[0] == $name)' ferro.product.json)"
+            REF="${SIBLING#*@}"
+            # A copy of a branch is refreshed for each build, and the build has no access.
+            if ! [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::$SIBLING is private, so ferro.product.json must name a version tag, such as @v1.2.0"
+              exit 1
+            fi
+            # The folder and the marker file that ferro-kit uses for a finished copy.
+            FOLDER="$RUNNER_TEMP/cache/siblings/${SIBLING//\//-}/$NAME"
+            git init -q "$FOLDER"
+            git -C "$FOLDER" fetch -q --depth 1 "https://github.com/Helms-AI/$NAME.git" "refs/tags/$REF"
+            git -C "$FOLDER" checkout -q --detach FETCH_HEAD
+            touch "$FOLDER/.git/ferro-kit-ready"
+          done
+          tar -czf "$RUNNER_TEMP/siblings.tar.gz" -C "$RUNNER_TEMP/cache" siblings
+      - uses: actions/upload-artifact@v4
+        if: steps.find.outputs.private != ''
+        with:
+          name: siblings
+          path: ${{ runner.temp }}/siblings.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
   test:
     name: test
+    needs: siblings
+    # A public repository skips "siblings". A failure there must still stop the run.
+    if: "!cancelled() && (needs.siblings.result == 'success' || needs.siblings.result == 'skipped')"
     runs-on: macos-15
     timeout-minutes: 45
     outputs:
@@ -108,6 +183,20 @@ jobs:
           echo "FERRO_KIT_CACHE=$RUNNER_TEMP/ferro-kit-cache" >> "$GITHUB_ENV"
           "$TOOLS/ferro" --version
           "$TOOLS/ferro-kit" --version
+      - &siblings
+        name: Get private siblings
+        if: needs.siblings.outputs.private != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: siblings
+          path: ${{ runner.temp }}
+      - &place-siblings
+        name: Put private siblings where ferro-kit looks
+        if: needs.siblings.outputs.private != ''
+        run: |
+          set -euo pipefail
+          mkdir -p "$FERRO_KIT_CACHE"
+          tar -xzf "$RUNNER_TEMP/siblings.tar.gz" -C "$FERRO_KIT_CACHE"
       - &go
         name: Install Go
         if: hashFiles('**/go.mod') != ''
@@ -253,7 +342,7 @@ jobs:
   try:
     name: try ${{ matrix.target.platform }} (${{ matrix.target.status }})
     needs: test
-    if: needs.test.outputs.others != '[]'
+    if: "!cancelled() && needs.test.result == 'success' && needs.test.outputs.others != '[]'"
     strategy:
       fail-fast: false
       matrix:
@@ -408,7 +497,7 @@ jobs:
   # Runs the repository's own code, so it has no secrets.
   build:
     name: build
-    needs: plan
+    needs: [plan, siblings]
     if: "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.kind != 'none' && needs.plan.outputs.files == 'true'"
     runs-on: macos-15
     timeout-minutes: 45
@@ -420,6 +509,8 @@ jobs:
           persist-credentials: false
       - *xcode
       - *tools
+      - *siblings
+      - *place-siblings
       - *go
       - *dotnet
       - *platforms

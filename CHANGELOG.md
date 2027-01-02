@@ -2,6 +2,12 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.8.0] - 2027-01-02
+
+### Added
+- A private repository can build against a private sibling. A separate job reads it with a short-lived, read-only token and runs no project code.
+- Programs inside plugins that an app carries are signed, so Apple accepts the app.
+
 ## [2.7.0] - 2027-01-02
 
 ### Added

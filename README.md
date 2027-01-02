@@ -78,7 +78,7 @@ permissions:
 
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.7.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.8.0
     secrets: inherit
 ```
 
@@ -107,6 +107,10 @@ Only the `sign` job sees the signing key. It uses the `release` environment of t
 | `FERRO_NOTARY_KEY` | Contents of the App Store Connect API key (`.p8`) |
 | `FERRO_NOTARY_KEY_ID` | ID of that key |
 | `FERRO_NOTARY_ISSUER` | Issuer ID of that key |
+
+A repository can build against a private sibling. Give the marketplace GitHub App access to that sibling, and give the calling repository the organization secret `HELMS_MARKETPLACE_APP_PRIVATE_KEY`. A separate job then reads the sibling with a short-lived, read-only token. It runs no project code, and the other jobs get only the files. This works in private repositories only. Name the sibling with a version tag in `ferro.product.json`.
+
+GitHub offers required reviewers for private repositories only on its Enterprise plan. In a private repository on another plan, let only `main` use the `release` environment. Merging to `main` is then the approval.
 
 An app that signs in to other services can also have `FERRO_OAUTH_<SERVICE>_CLIENT_ID` and `FERRO_OAUTH_<SERVICE>_CLIENT_SECRET`, for `GOOGLE`, `ONEDRIVE`, `DROPBOX` and `BOX`. Signing puts the ones that `ferro.product.json` names into the app. Without them, the app is released without those credentials.
 

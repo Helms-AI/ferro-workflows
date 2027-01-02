@@ -316,3 +316,47 @@ test('signing passes the full certificate name, which ends in the team', () => {
   const listed = '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Example (ABCDE12345)"\n     1 valid identities found\n';
   assert.equal(execFileSync('sh', ['-c', filter], { input: listed, encoding: 'utf8' }), 'Developer ID Application: Example (ABCDE12345)\n');
 });
+
+/** Runs one step of the siblings job with a stand-in for git. @param {import("node:test").TestContext} t @param {string} step @param {Record<string, string>} env @param {string} [ref] */
+function siblings(t, step, env, ref = "v1.0.0") {
+  const dir = repository(t, { siblings: ["Helms-AI/ferro-ui@v0.7.3", `Helms-AI/ferro-secret@${ref}`] });
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), '#!/bin/sh\necho "$* [$GIT_CONFIG_KEY_0]" >> "$GIT_LOG"\ncase "$*" in *ls-remote*ferro-secret*) exit 128 ;; "init -q "*) mkdir -p "$3/.git" ;; esac\nexit 0\n');
+  chmodSync(join(bin, "git"), 0o755);
+  const log = join(dir, "git.log");
+  writeFileSync(log, "");
+  const result = outputs(step, dir, { ...env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, GIT_LOG: log });
+  return { ...result, dir, git: readFileSync(log, "utf8") };
+}
+
+test("only siblings that the public cannot read are called private", (t) => {
+  assert.deepEqual(siblings(t, "Find private siblings", {}).values, { private: "ferro-secret" });
+});
+
+test("a private sibling lands where ferro-kit looks for a finished copy", (t) => {
+  const found = siblings(t, "Fetch private siblings", { TOKEN: "t0ken", PRIVATE: "ferro-secret" });
+  assert.equal(found.status, 0, found.log);
+  assert.match(found.log, /::add-mask::/);
+  assert.match(found.git, /fetch -q --depth 1 https:\/\/github\.com\/Helms-AI\/ferro-secret\.git refs\/tags\/v1\.0\.0/);
+  assert.doesNotMatch(found.git, /ferro-ui/);
+  assert.match(execFileSync("tar", ["-tzf", join(found.dir, "siblings.tar.gz")], { encoding: "utf8" }), /^siblings\/Helms-AI-ferro-secret@v1\.0\.0\/ferro-secret\/\.git\/ferro-kit-ready$/m);
+});
+
+test("a private sibling needs a version tag", (t) => {
+  const found = siblings(t, "Fetch private siblings", { TOKEN: "t0ken", PRIVATE: "ferro-secret" }, "develop");
+  assert.equal(found.status, 1);
+  assert.match(found.log, /must name a version tag/);
+});
+
+test("the job that reads private siblings runs no project code, and only in a private repository", () => {
+  const fetch = job("siblings");
+  assert.match(fetch, /^ {4}if: github\.event\.repository\.private$/m);
+  assert.match(fetch, /permission-contents: read/);
+  assert.doesNotMatch(fetch, /permission-[a-z-]+: write|FERRO_(SIGNING|NOTARY)|ferro-kit (fetch|test|build|check)|npm|swift/);
+});
+
+test("skipping the siblings job never skips or hides another job", () => {
+  assert.match(job("test"), /needs\.siblings\.result == 'success' \|\| needs\.siblings\.result == 'skipped'/);
+  assert.match(job("try"), /!cancelled\(\) && needs\.test\.result == 'success'/);
+});
