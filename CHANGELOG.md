@@ -2,6 +2,15 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.7.0] - 2027-01-02
+
+### Added
+- The compiler uses the same pipeline as every other repository. It builds itself on a Mac, and is then tested on Intel and ARM Linux.
+- A repository with a plugin can release other programs as archives, with `archive` in `ferro.product.json`.
+
+### Fixed
+- Files in an archive have plain names, such as `ferro`, so install commands that unpack one file by name work on Linux.
+
 ## [2.6.0] - 2027-01-02
 
 ### Added
