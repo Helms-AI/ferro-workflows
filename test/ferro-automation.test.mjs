@@ -31,7 +31,7 @@ function run(t, answer, code) {
   writeFileSync(join(temp, "tools/ferro-ctl"), `#!/bin/sh\necho "cloning secret-repo" >&2\ncat "${join(temp, "answer.json")}"\nexit ${code}\n`);
   chmodSync(join(temp, "tools/ferro-ctl"), 0o755);
   const summary = join(temp, "summary");
-  const result = spawnSync("bash", ["-c", script("Do what is due")], { encoding: "utf8", env: { ...process.env, RUNNER_TEMP: temp, GITHUB_STEP_SUMMARY: summary } });
+  const result = spawnSync("bash", ["-c", script("Do what is due")], { encoding: "utf8", env: { ...process.env, GH_TOKEN: "", RUNNER_TEMP: temp, GITHUB_STEP_SUMMARY: summary } });
   return { status: result.status, said: result.stdout + result.stderr + (existsSync(summary) ? readFileSync(summary, "utf8") : "") };
 }
 
