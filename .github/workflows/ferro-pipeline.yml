@@ -28,7 +28,7 @@ env:
   # One version of each tool for the whole family.
   FERRO_VERSION: "0.5.2"
   FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
-  FERRO_KIT_COMMIT: 51bc2fbd58115dd79d535afc3b95b344d4a4446e
+  FERRO_KIT_COMMIT: 243b7fe3cdda6707c13b87406616ccb7198e552d
   # Links the Linux and Windows programs.
   ZIG_VERSION: "0.17.1"
   ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
@@ -131,6 +131,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zig"
           tar -xJf "$FILE" -C "$RUNNER_TEMP/zig" --strip-components 1
           echo "FERRO_ZIG=$RUNNER_TEMP/zig/zig" >> "$GITHUB_ENV"
+          # Zig compiles its own libraries once, which takes minutes. Pull requests reuse them with the build cache.
+          echo "ZIG_GLOBAL_CACHE_DIR=$FERRO_KIT_CACHE/zig" >> "$GITHUB_ENV"
       - name: Name the build cache
         id: cache
         run: |
@@ -287,6 +289,7 @@ jobs:
       kind: ${{ steps.plan.outputs.kind }}
       files: ${{ steps.plan.outputs.files }}
       plugin: ${{ steps.plan.outputs.plugin }}
+      marketplace: ${{ steps.plan.outputs.marketplace }}
       mac: ${{ steps.platforms.outputs.mac }}
       others: ${{ steps.platforms.outputs.released }}
     steps:
@@ -316,7 +319,14 @@ jobs:
             echo "::error::This repository has no ready platform to preview"
             exit 1
           fi
+          # Plugins for Ferro users go to ferro-marketplace. Only these two can be chosen.
+          MARKETPLACE="$(jq -r '.marketplace // "ferro-marketplace"' ferro.product.json)"
+          case "$MARKETPLACE" in
+            ferro-marketplace | marketplace) ;;
+            *) echo "::error::marketplace must be ferro-marketplace or marketplace, not $MARKETPLACE"; exit 1 ;;
+          esac
           {
+            echo "marketplace=$MARKETPLACE"
             echo "kind=$KIND"
             echo "files=$FILES"
             echo "plugin=$(jq -r '.plugin // ""' ferro.product.json)"
@@ -566,7 +576,7 @@ jobs:
     if: needs.plan.outputs.kind == 'release' && needs.plan.outputs.plugin != '' && needs.plan.outputs.files == 'true' && !cancelled() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     env:
-      MARKETPLACE: Helms-AI/ferro-marketplace
+      MARKETPLACE: Helms-AI/${{ needs.plan.outputs.marketplace }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -579,7 +589,7 @@ jobs:
           client-id: Iv23liEkKfttVocqufEl
           private-key: ${{ secrets.HELMS_MARKETPLACE_APP_PRIVATE_KEY }}
           owner: Helms-AI
-          repositories: ferro-marketplace
+          repositories: ${{ needs.plan.outputs.marketplace }}
           permission-contents: write
           permission-pull-requests: write
       - uses: actions/checkout@v4

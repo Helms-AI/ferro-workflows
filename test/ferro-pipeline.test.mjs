@@ -113,13 +113,15 @@ test("the plan releases a new version once, and a library without files", (t) =>
   /** @param {string} dir @param {string} event @param {string} files */
   const plan = (dir, event, files) => outputs("Decide what to publish", dir, { EVENT: event, FILES: files });
   const app = repository(t, { app: {}, programs: [], plugin: "plugin" });
-  assert.deepEqual(plan(app, "push", "true").values, { kind: "release", files: "true", plugin: "plugin" });
+  assert.deepEqual(plan(app, "push", "true").values, { marketplace: "ferro-marketplace", kind: "release", files: "true", plugin: "plugin" });
   assert.equal(plan(app, "workflow_dispatch", "true").values.kind, "preview");
   git(app, "tag", "v1.2.0");
   assert.equal(plan(app, "push", "true").values.kind, "none");
   const library = repository(t, {});
-  assert.deepEqual(plan(library, "push", "false").values, { kind: "release", files: "false", plugin: "" });
+  assert.deepEqual(plan(library, "push", "false").values, { marketplace: "ferro-marketplace", kind: "release", files: "false", plugin: "" });
   assert.equal(plan(library, "workflow_dispatch", "false").status, 1);
+  assert.equal(plan(repository(t, { marketplace: "marketplace" }), "push", "true").values.marketplace, "marketplace");
+  assert.equal(plan(repository(t, { marketplace: "someone/else" }), "push", "true").status, 1);
 });
 
 test("only ready platforms are released, and the others are still tried", (t) => {
