@@ -52,7 +52,7 @@ Callers pin immutable SemVer tags (`@v1.6.0`, never force-moved floating tags) f
 
 ## One pipeline for every repository (`ferro-pipeline.yml`, from v2)
 
-Each repository describes itself in `ferro.product.json`, so this `ferro.yml` is the same file everywhere. It holds the only version that a repository pins: the compiler, `ferro-kit`, Zig and Go come with it. `templates/ferro.yml` holds the copy for each version, and `ferro-ctl update` puts it in a repository.
+Each repository describes itself in `ferro.product.json`, so this `ferro.yml` is the same file everywhere. It holds the only version that a repository pins: the compiler, `ferro-kit`, Xcode, Zig and Go come with it. `templates/ferro.yml` holds the copy for each version, and `ferro-ctl update` puts it in a repository.
 
 ```yaml
 # The same file in every Ferro repository. Do not edit it: ferro-ctl update changes the version.
@@ -78,7 +78,7 @@ permissions:
 
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.2.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.4.0
     secrets: inherit
 ```
 

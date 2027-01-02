@@ -2,6 +2,11 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.4.0] - 2027-01-01
+
+### Changed
+- Mac apps are tested and built with Xcode 26.3 instead of the runner's default, 16.4. Before, a program that uses Apple's on-device models was built without them, and nothing said so. macOS 26 and later can draw standard controls of these apps in the new style.
+
 ## [2.2.0] - 2027-01-01
 
 ### Added
