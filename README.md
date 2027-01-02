@@ -86,7 +86,7 @@ permissions:
 
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.7.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.8.0
     secrets: inherit
 ```
 
@@ -106,7 +106,7 @@ jobs:
 
 Every program starts once on its own kind of computer. Longer tests for Linux and Windows go in `platform_tests`, and run there too.
 
-Only the `sign` job sees the signing key. It uses the `release` environment of the calling repository, and never starts a built program. **Set required reviewers on that environment before you add the secrets.** Without them, signing does not wait for approval.
+Only the `sign` job sees the signing key. It uses the `release` environment of the calling repository, and never starts a built program. **Merging to `main` is the approval:** the release is then signed and published by itself. Before you add the secrets, let only `main` and `develop` use that environment, and protect both branches. To approve each signing yourself, add required reviewers to the environment.
 
 | Secret in the `release` environment | Value |
 | --- | --- |
@@ -115,6 +115,8 @@ Only the `sign` job sees the signing key. It uses the `release` environment of t
 | `FERRO_NOTARY_KEY` | Contents of the App Store Connect API key (`.p8`) |
 | `FERRO_NOTARY_KEY_ID` | ID of that key |
 | `FERRO_NOTARY_ISSUER` | Issuer ID of that key |
+
+A repository can build against a private sibling. Give the marketplace GitHub App access to that sibling, and give the calling repository the organization secret `HELMS_MARKETPLACE_APP_PRIVATE_KEY`. A separate job then reads the sibling with a short-lived, read-only token. It runs no project code, and the other jobs get only the files. This works in private repositories only. Name the sibling with a version tag in `ferro.product.json`. Anyone who can push to the calling repository can read every repository that the app can, so give the app as few as possible.
 
 An app that signs in to other services can also have `FERRO_OAUTH_<SERVICE>_CLIENT_ID` and `FERRO_OAUTH_<SERVICE>_CLIENT_SECRET`, for `GOOGLE`, `ONEDRIVE`, `DROPBOX` and `BOX`. Signing puts the ones that `ferro.product.json` names into the app. Without them, the app is released without those credentials.
 

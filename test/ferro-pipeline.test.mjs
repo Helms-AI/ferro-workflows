@@ -182,7 +182,7 @@ test("the old architect program is not downloaded", () => {
   assert.doesNotMatch(pipeline, /architect/i);
 });
 
-test("only the sign job sees the signing key, and it waits for approval", () => {
+test("only the sign job sees the signing key, from the release environment", () => {
   for (const name of ["workflow-policy-guard", "test", "try", "verify", "plan", "build", "inspect", "inspect-others"]) assert.doesNotMatch(job(name), /secrets\./, name);
   for (const name of ["publish", "marketplace"]) assert.doesNotMatch(job(name), /FERRO_(SIGNING|NOTARY)/, name);
   assert.match(job("sign"), /^ {4}environment: release$/m);
@@ -315,4 +315,96 @@ test('signing passes the full certificate name, which ends in the team', () => {
   assert.ok(filter);
   const listed = '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Example (ABCDE12345)"\n     1 valid identities found\n';
   assert.equal(execFileSync('sh', ['-c', filter], { input: listed, encoding: 'utf8' }), 'Developer ID Application: Example (ABCDE12345)\n');
+});
+
+/** Runs one step of the siblings job with a stand-in for git. @param {import("node:test").TestContext} t @param {string} step @param {Record<string, string>} env @param {string} [ref] @param {(dir: string) => void} [prepare] */
+function siblings(t, step, env, ref = "v1.0.0", prepare = () => {}) {
+  const dir = repository(t, { siblings: ["Helms-AI/ferro-ui@v0.7.3", `Helms-AI/ferro-secret@${ref}`] });
+  prepare(dir);
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), '#!/bin/sh\necho "$* [$GIT_CONFIG_KEY_0]" >> "$GIT_LOG"\ncase "$*" in *ls-remote*ferro-secret*) exit 128 ;; "init -q "*) mkdir -p "$3/.git" ;; esac\nexit 0\n');
+  chmodSync(join(bin, "git"), 0o755);
+  const log = join(dir, "git.log");
+  writeFileSync(log, "");
+  const result = outputs(step, dir, { ...env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, GIT_LOG: log });
+  return { ...result, dir, git: readFileSync(log, "utf8") };
+}
+
+test("only siblings that the public cannot read are called private", (t) => {
+  assert.deepEqual(siblings(t, "Find private siblings", {}).values, { private: "ferro-secret" });
+});
+
+test("a private sibling lands where ferro-kit looks for a finished copy", (t) => {
+  const found = siblings(t, "Fetch private siblings", { TOKEN: "t0ken", PRIVATE: "ferro-secret" });
+  assert.equal(found.status, 0, found.log);
+  assert.match(found.log, /::add-mask::/);
+  assert.match(found.git, /fetch -q --depth 1 https:\/\/github\.com\/Helms-AI\/ferro-secret\.git refs\/tags\/v1\.0\.0/);
+  assert.doesNotMatch(found.git, /ferro-ui/);
+  assert.match(execFileSync("tar", ["-tzf", join(found.dir, "siblings.tar.gz")], { encoding: "utf8" }), /^siblings\/Helms-AI-ferro-secret@v1\.0\.0\/ferro-secret\/\.git\/ferro-kit-ready$/m);
+});
+
+test("a preview of another branch gets the private siblings of both branches", (t) => {
+  /** @param {string} dir */
+  const preview = (dir) => {
+    mkdirSync(join(dir, "preview"));
+    writeFileSync(join(dir, "preview/ferro.product.json"), JSON.stringify({ siblings: ["Helms-AI/ferro-secret@v1.1.0", "Helms-AI/ferro-ui@v0.7.3"] }));
+  };
+  assert.deepEqual(siblings(t, "Find private siblings", {}, "v1.0.0", preview).values, { private: "ferro-secret" });
+  const found = siblings(t, "Fetch private siblings", { TOKEN: "t0ken", PRIVATE: "ferro-secret" }, "v1.0.0", preview);
+  assert.equal(found.status, 0, found.log);
+  for (const tag of ["v1.0.0", "v1.1.0"]) assert.ok(found.git.includes(`refs/tags/${tag} `), tag);
+  assert.doesNotMatch(found.git, /ferro-ui/);
+  assert.match(job("siblings"), /ref: \$\{\{ github\.event\.inputs\.branch \}\}\n {10}path: preview/);
+});
+
+test("a private sibling needs a version tag", (t) => {
+  const found = siblings(t, "Fetch private siblings", { TOKEN: "t0ken", PRIVATE: "ferro-secret" }, "develop");
+  assert.equal(found.status, 1);
+  assert.match(found.log, /must name a version tag/);
+});
+
+test("the job that reads private siblings runs no project code, and only in a private repository", () => {
+  const fetch = job("siblings");
+  assert.match(fetch, /^ {4}if: github\.event\.repository\.private$/m);
+  assert.match(fetch, /permission-contents: read/);
+  assert.doesNotMatch(fetch, /permission-[a-z-]+: write|FERRO_(SIGNING|NOTARY)|ferro-kit (fetch|test|build|check)|npm|swift/);
+});
+
+test("skipping the siblings job never skips or hides another job", () => {
+  assert.match(job("test"), /needs\.siblings\.result == 'success' \|\| needs\.siblings\.result == 'skipped'/);
+  assert.match(job("try"), /!cancelled\(\) && needs\.test\.result == 'success'/);
+});
+
+test("every job that builds fetches the locked Ferro packages first", () => {
+  for (const name of ["test", "build"]) {
+    const steps = job(name);
+    const fetch = steps.indexOf("locked-packages");
+    assert.ok(fetch > 0 && fetch < steps.search(/ferro-kit (test|build)/), name);
+  }
+});
+
+test("a preview of another branch also gets the packages that branch locks", (t) => {
+  const dir = repository(t, {});
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "ferro"), '#!/bin/sh\necho "$* $(cat package.lock)" >> "$FERRO_LOG"\n');
+  chmodSync(join(bin, "ferro"), 0o755);
+  writeFileSync(join(dir, "package.lock"), "branch");
+  git(dir, "add", "package.lock");
+  git(dir, "commit", "-qm", "lock");
+  git(dir, "update-ref", "refs/remotes/origin/feat/x", "HEAD");
+  writeFileSync(join(dir, "package.lock"), "start");
+  const log = join(dir, "ferro.log");
+  /** @param {string} branch */
+  const fetched = (branch) => {
+    writeFileSync(log, "");
+    const run = outputs("Fetch locked Ferro packages", dir, { BRANCH: branch, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, FERRO_LOG: log });
+    assert.equal(run.status, 0, run.log);
+    return readFileSync(log, "utf8");
+  };
+  assert.equal(fetched(""), "pkg fetch --frozen start\n");
+  assert.equal(fetched("feat/x"), "pkg fetch --frozen start\npkg fetch --frozen branch\n");
+  rmSync(join(dir, "package.lock"));
+  assert.equal(fetched(""), "");
 });
