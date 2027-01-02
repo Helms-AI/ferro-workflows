@@ -2,6 +2,11 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.6.0] - 2027-01-02
+
+### Added
+- A program's archive can hold supporting files beside it, with `archive_files` in `ferro.product.json`.
+
 ## [2.5.0] - 2027-01-01
 
 ### Added
