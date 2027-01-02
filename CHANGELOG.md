@@ -10,6 +10,9 @@ All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](h
 - Programs inside plugins that an app carries are signed, so Apple accepts the app.
 - `ferro-automation.yml` runs every hour and does the routine work in every Ferro repository: version updates, and one release pull request that is always up to date. People only commit, open pull requests and merge.
 
+### Fixed
+- A release of a repository with a `package.lock` failed, because the build did not fetch the locked packages.
+
 ## [2.7.0] - 2027-01-02
 
 ### Added

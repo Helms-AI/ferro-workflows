@@ -375,3 +375,36 @@ test("skipping the siblings job never skips or hides another job", () => {
   assert.match(job("test"), /needs\.siblings\.result == 'success' \|\| needs\.siblings\.result == 'skipped'/);
   assert.match(job("try"), /!cancelled\(\) && needs\.test\.result == 'success'/);
 });
+
+test("every job that builds fetches the locked Ferro packages first", () => {
+  for (const name of ["test", "build"]) {
+    const steps = job(name);
+    const fetch = steps.indexOf("locked-packages");
+    assert.ok(fetch > 0 && fetch < steps.search(/ferro-kit (test|build)/), name);
+  }
+});
+
+test("a preview of another branch also gets the packages that branch locks", (t) => {
+  const dir = repository(t, {});
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "ferro"), '#!/bin/sh\necho "$* $(cat package.lock)" >> "$FERRO_LOG"\n');
+  chmodSync(join(bin, "ferro"), 0o755);
+  writeFileSync(join(dir, "package.lock"), "branch");
+  git(dir, "add", "package.lock");
+  git(dir, "commit", "-qm", "lock");
+  git(dir, "update-ref", "refs/remotes/origin/feat/x", "HEAD");
+  writeFileSync(join(dir, "package.lock"), "start");
+  const log = join(dir, "ferro.log");
+  /** @param {string} branch */
+  const fetched = (branch) => {
+    writeFileSync(log, "");
+    const run = outputs("Fetch locked Ferro packages", dir, { BRANCH: branch, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, FERRO_LOG: log });
+    assert.equal(run.status, 0, run.log);
+    return readFileSync(log, "utf8");
+  };
+  assert.equal(fetched(""), "pkg fetch --frozen start\n");
+  assert.equal(fetched("feat/x"), "pkg fetch --frozen start\npkg fetch --frozen branch\n");
+  rmSync(join(dir, "package.lock"));
+  assert.equal(fetched(""), "");
+});

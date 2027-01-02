@@ -302,12 +302,20 @@ jobs:
           set -euo pipefail
           ferro-kit check
           if [ -f .rules/sync.mjs ]; then node .rules/sync.mjs --check; fi
-      - name: Fetch locked Ferro packages
+      - &locked-packages
+        name: Fetch locked Ferro packages
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.inputs.branch }}
         run: |
           set -euo pipefail
           if [ -f package.lock ]; then ferro pkg fetch --frozen; fi
+          # A preview builds another branch, which can lock other versions.
+          if [ -n "$BRANCH" ]; then
+            git worktree add -q --detach "$RUNNER_TEMP/locked" "origin/$BRANCH"
+            cd "$RUNNER_TEMP/locked"
+            if [ -f package.lock ]; then ferro pkg fetch --frozen; fi
+          fi
       - name: Test
         run: ferro-kit test
       - name: Build a preview, verify its versions and package it
@@ -528,6 +536,7 @@ jobs:
       - *platforms
       - *zig-cache
       - *zig
+      - *locked-packages
       - name: Build from nothing
         env:
           MAC: ${{ needs.plan.outputs.mac }}
