@@ -23,7 +23,7 @@ env:
   # One version of each tool for the whole family.
   FERRO_VERSION: "0.5.2"
   FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
-  FERRO_KIT_COMMIT: 8bed4db292eb5b6c60f9b186f653354c8137a0b6
+  FERRO_KIT_COMMIT: 3cb7b7f1756a2aa5b86290260e40637767671303
   # Links the Linux and Windows programs.
   ZIG_VERSION: "0.17.1"
   ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
