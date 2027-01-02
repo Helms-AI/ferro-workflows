@@ -206,6 +206,16 @@ test("only ready platforms are released, and the others are still tried", (t) =>
   assert.deepEqual(list({}), { mac: "false", ready: "false", later: "false", others: [], released: [] });
 });
 
+test("a library publishes files only when it has some", (t) => {
+  /** @param {Record<string, unknown>} product */
+  const files = (product) => outputs("List the platforms", repository(t, product), {}).values.files;
+  assert.equal(files({}), "false");
+  assert.equal(files({ built_files: [{ file: "a.wasm", build: ["make", "{out}"] }] }), "true");
+  assert.equal(files({ release_files: ["schema.json"] }), "true");
+  assert.equal(files({ programs: [{}] }), "true");
+  assert.equal(files({ programs: [{}], platforms: { "linux-x86_64": "in-progress" } }), "false");
+});
+
 test("a program must start on its platform and report the version", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "ferro-start-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

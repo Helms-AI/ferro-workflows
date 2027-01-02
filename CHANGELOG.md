@@ -7,6 +7,8 @@ All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](h
 ### Added
 - A repository can run its own tests on real Linux and Windows computers, with `platform_tests` in `ferro.product.json`.
 - A plugin can hold a C library and files from elsewhere in the repository.
+- A library can publish files that its build creates, such as a WebAssembly module, with `built_files`.
+- `pure_ferro` lists folders that may hold only Ferro files.
 
 ## [2.2.0] - 2027-01-01
 
