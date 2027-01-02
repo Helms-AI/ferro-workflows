@@ -23,7 +23,7 @@ env:
   # One version of each tool for the whole family.
   FERRO_VERSION: "0.5.2"
   FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
-  FERRO_KIT_COMMIT: 15f842ccc56a978288b18e18f4c57fabf3a0730c
+  FERRO_KIT_COMMIT: b6d396c434a1df5dc8704cf2a664fef313a49e0c
   # Links the Linux and Windows programs.
   ZIG_VERSION: "0.17.1"
   ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
@@ -242,7 +242,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(needs.test.outputs.others) }}
     runs-on: ${{ matrix.target.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     continue-on-error: ${{ !matrix.target.ready }}
     env:
       PLATFORM: ${{ matrix.target.platform }}
@@ -288,6 +288,27 @@ jobs:
             echo "::error::The build holds no program for $PLATFORM"
             exit 1
           fi
+
+      - name: Get the repository's tests
+        uses: actions/checkout@v4
+        with:
+          path: repo
+          persist-credentials: false
+      - name: Run the repository's tests for this platform
+        working-directory: repo
+        shell: bash
+        run: |
+          set -euo pipefail
+          FERRO_BUILT="$RUNNER_TEMP/files"
+          if [ -f "$FERRO_BUILT/out/build.json" ]; then FERRO_BUILT="$FERRO_BUILT/out"; fi
+          export FERRO_BUILT
+          COUNT="$(jq --arg platform "$PLATFORM" '.platform_tests[$platform] // [] | length' ferro.product.json | tr -d '\r')"
+          for ((I = 0; I < COUNT; I++)); do
+            WORDS=()
+            while IFS= read -r WORD; do WORDS+=("$WORD"); done < <(jq -r --arg platform "$PLATFORM" --argjson i "$I" '.platform_tests[$platform][$i][]' ferro.product.json | tr -d '\r')
+            echo "${WORDS[*]}"
+            "${WORDS[@]}" < /dev/null
+          done
 
   # The ruleset requires this name. It stands for every check of a ready platform.
   verify:

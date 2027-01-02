@@ -104,6 +104,28 @@ test("a .NET repository gets the family's .NET, checked every time", () => {
   assert.match(pipeline, /\$DOTNET_SHA512  \$FILE" \| shasum -a 512 -c -/);
 });
 
+test("a repository's own Linux and Windows tests run on that kind of computer, with the finished files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "platform-tests-"));
+  const repo = join(dir, "repo");
+  const built = join(dir, "files", "out");
+  mkdirSync(repo);
+  mkdirSync(built, { recursive: true });
+  writeFileSync(join(built, "build.json"), "{}");
+  const run = (/** @type {Record<string, string[][]>} */ tests, /** @type {string} */ platform) => {
+    writeFileSync(join(repo, "ferro.product.json"), JSON.stringify({ platform_tests: tests }));
+    return spawnSync("bash", ["-c", script("Run the repository's tests for this platform")], { cwd: repo, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir, PLATFORM: platform } });
+  };
+  const words = run({ "linux-aarch64": [["sh", "-c", 'echo "$1|$FERRO_BUILT"', "x", "a b; $(c)"], ["echo", "second"]] }, "linux-aarch64");
+  assert.equal(words.status, 0, words.stderr);
+  assert.ok(words.stdout.includes(`a b; $(c)|${built}`), words.stdout);
+  assert.match(words.stdout, /second/);
+  assert.notEqual(run({ "linux-aarch64": [["false"], ["true"]] }, "linux-aarch64").status, 0);
+  const none = run({ "linux-aarch64": [["false"]] }, "windows-x86_64");
+  assert.equal(none.status, 0, none.stderr);
+  const order = ["Start every program", "Run the repository's tests for this platform"].map((name) => job("try").indexOf(name));
+  assert.ok((order[0] ?? -1) > 0 && (order[1] ?? -1) > (order[0] ?? 0));
+});
+
 test("a stuck job stops by itself", () => {
   for (const name of ["workflow-policy-guard", "test", "try", "verify", "plan", "build", "sign", "inspect", "inspect-others", "publish", "marketplace"]) {
     assert.match(job(name), /^ {4}timeout-minutes: \d+$/m, name);

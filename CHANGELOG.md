@@ -2,6 +2,12 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.3.0] - 2027-01-01
+
+### Added
+- A repository can run its own tests on real Linux and Windows computers, with `platform_tests` in `ferro.product.json`.
+- A plugin can hold a C library and files from elsewhere in the repository.
+
 ## [2.2.0] - 2027-01-01
 
 ### Added
