@@ -34,6 +34,8 @@ env:
   DOTNET_VERSION: "10.0.405"
   DOTNET_SHA512: 4930fde3d05c805ea811953d18fdad639dc5b06d865a24a5cbfa19552ec136b5cd30795d73c9cac5df4ec7e3f8c9236df154d2edb3ee3adbee0156f674cf4543
   CLAUDE_CODE_VERSION: "2.1.339"
+  # The runner would use Xcode 16.4, which leaves out Apple's on-device models without an error.
+  XCODE_VERSION: "26.3"
 
 jobs:
   workflow-policy-guard:
@@ -74,6 +76,17 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - &xcode
+        name: Choose Xcode
+        run: |
+          set -euo pipefail
+          APP="/Applications/Xcode_$XCODE_VERSION.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::This computer has no Xcode $XCODE_VERSION. Choose another XCODE_VERSION in ferro-pipeline.yml."
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$APP/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$APP/Contents/Developer" xcodebuild -version
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -405,6 +418,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - *xcode
       - *tools
       - *go
       - *dotnet

@@ -126,6 +126,27 @@ test("a repository's own Linux and Windows tests run on that kind of computer, w
   assert.ok((order[0] ?? -1) > 0 && (order[1] ?? -1) > (order[0] ?? 0));
 });
 
+test("tests and releases use the same Xcode, chosen before anything is built", () => {
+  assert.match(pipeline, /^ {2}XCODE_VERSION: "\d+\.\d+(\.\d+)?"$/m);
+  for (const name of ["test", "build"]) {
+    const text = job(name);
+    const at = text.search(/- [&*]xcode\b/);
+    assert.ok(at > 0, name);
+    assert.ok(at < text.search(/- [&*]tools\b/), name);
+  }
+});
+
+test("a missing Xcode stops the build instead of using an older one", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ferro-xcode-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "env");
+  writeFileSync(file, "");
+  const run = spawnSync("bash", ["-c", script("Choose Xcode")], { encoding: "utf8", env: { ...process.env, XCODE_VERSION: "0.0", GITHUB_ENV: file } });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /::error::This computer has no Xcode 0\.0/);
+  assert.equal(readFileSync(file, "utf8"), "");
+});
+
 test("a stuck job stops by itself", () => {
   for (const name of ["workflow-policy-guard", "test", "try", "verify", "plan", "build", "sign", "inspect", "inspect-others", "publish", "marketplace"]) {
     assert.match(job(name), /^ {4}timeout-minutes: \d+$/m, name);

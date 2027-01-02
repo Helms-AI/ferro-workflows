@@ -2,13 +2,19 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
-## [2.3.0] - 2027-01-01
+## [2.5.0] - 2027-01-01
 
 ### Added
 - A repository can run its own tests on real Linux and Windows computers, with `platform_tests` in `ferro.product.json`.
 - A plugin can hold a C library and files from elsewhere in the repository.
 - A library can publish files that its build creates, such as a WebAssembly module, with `built_files`.
 - `pure_ferro` lists folders that may hold only Ferro files.
+- An app can say where it keeps its data with `data_paths`, so that a develop build starts from a copy.
+
+## [2.4.0] - 2027-01-01
+
+### Changed
+- Mac apps are tested and built with Xcode 26.3 instead of the runner's default, 16.4. Before, a program that uses Apple's on-device models was built without them, and nothing said so. macOS 26 and later can draw standard controls of these apps in the new style.
 
 ## [2.2.0] - 2027-01-01
 
