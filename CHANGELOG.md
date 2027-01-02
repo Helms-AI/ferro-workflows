@@ -2,6 +2,12 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.1.0] - 2027-01-01
+
+### Added
+- Apps can hold background services. A preview gets its own copies, so it never replaces the normal app's services.
+- Resource folders keep their path inside the app.
+
 ## [2.0.0] - 2027-01-01
 
 ### Added
