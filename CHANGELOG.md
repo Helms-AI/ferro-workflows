@@ -7,6 +7,7 @@ All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](h
 ### Added
 - Apps can hold background services. A preview gets its own copies, so it never replaces the normal app's services.
 - Resource folders keep their path inside the app.
+- A command-line program can read its app's keychain items. Signing now uses the certificate's full name, because the rule for this needs the team.
 
 ## [2.0.0] - 2027-01-01
 

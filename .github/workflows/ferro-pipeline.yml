@@ -23,7 +23,7 @@ env:
   # One version of each tool for the whole family.
   FERRO_VERSION: "0.5.2"
   FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
-  FERRO_KIT_COMMIT: 1aea2a3267b8629ddcde16fea5fd7273e3b2d18d
+  FERRO_KIT_COMMIT: f51c34767772d791e23ed2dbbd63640036132e41
   # Links the Linux and Windows programs.
   ZIG_VERSION: "0.17.1"
   ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
@@ -434,7 +434,7 @@ jobs:
           security import "$KEYS/certificate.p12" -k "$KEYCHAIN" -P "$FERRO_SIGNING_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$LOCK" "$KEYCHAIN" >/dev/null
           security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
-          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/ { print $2; exit }')"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F '"' '/Developer ID Application/ { print $2; exit }')"
           if [ -z "$IDENTITY" ]; then
             echo "::error::FERRO_SIGNING_CERTIFICATE holds no valid Developer ID Application certificate"
             exit 1

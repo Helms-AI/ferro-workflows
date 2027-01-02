@@ -235,3 +235,10 @@ test("a library publishes notes without files, and needs notes", (t) => {
   assert.equal(empty.status, 1);
   assert.deepEqual(empty.calls, [""]);
 });
+
+test('signing passes the full certificate name, which ends in the team', () => {
+  const filter = /find-identity -v -p codesigning "\$KEYCHAIN" \| (awk .+)\)"/.exec(pipeline)?.[1];
+  assert.ok(filter);
+  const listed = '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Example (ABCDE12345)"\n     1 valid identities found\n';
+  assert.equal(execFileSync('sh', ['-c', filter], { input: listed, encoding: 'utf8' }), 'Developer ID Application: Example (ABCDE12345)\n');
+});
