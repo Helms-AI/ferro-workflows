@@ -1,0 +1,95 @@
+name: ferro-automation
+
+# People commit, open pull requests and merge. This does the rest in every Ferro repository, every hour:
+# it updates pinned versions, and keeps one release pull request up to date. Merging that one is the release.
+# ferro-ctl does the work. Run "ferro-ctl fleet automate" on your computer to see what is due.
+#
+# This log is public and some repositories are private, so it holds counts and no names.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ferro-automation
+  cancel-in-progress: false
+
+env:
+  FERRO_VERSION: "0.5.2"
+  FERRO_LINUX_SHA256: eb9aea4a35e5f841a27cec024262d74a4d029b89a172483872b0fc544082f061
+
+jobs:
+  automation:
+    name: automation
+    # Off until the GitHub App exists and its client ID is saved as a variable.
+    if: github.ref == 'refs/heads/main' && vars.FERRO_AUTOMATION_CLIENT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # This environment holds the App's key, and accepts only main.
+    environment: automation
+    steps:
+      - name: Get a token that reads ferro-ctl
+        id: reader
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.FERRO_AUTOMATION_CLIENT_ID }}
+          private-key: ${{ secrets.FERRO_AUTOMATION_APP_PRIVATE_KEY }}
+          owner: Helms-AI
+          repositories: ferro-ctl
+          permission-contents: read
+      - name: Install the newest ferro-kit and ferro-ctl
+        env:
+          READER: ${{ steps.reader.outputs.token }}
+        run: |
+          set -euo pipefail
+          TOOLS="$RUNNER_TEMP/tools"
+          mkdir -p "$TOOLS"
+          curl -fsSL --retry 3 --proto '=https' "https://github.com/Helms-AI/ferro/releases/download/v${FERRO_VERSION}/ferro-v${FERRO_VERSION}-linux-x86_64.tar.gz" -o "$TOOLS/ferro.tar.gz"
+          echo "$FERRO_LINUX_SHA256  $TOOLS/ferro.tar.gz" | sha256sum -c -
+          tar -xzf "$TOOLS/ferro.tar.gz" -C "$TOOLS"
+          # The messages could quote private source code, so they stay out of this log.
+          {
+            git clone -q --depth 1 -b develop https://github.com/Helms-AI/ferro-kit.git "$TOOLS/kit-source"
+            git -c "http.https://github.com/.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$READER" | base64 -w0)" clone -q --depth 1 -b develop https://github.com/Helms-AI/ferro-ctl.git "$TOOLS/ctl-source"
+            "$TOOLS/ferro" build "$TOOLS/kit-source/src" -o "$TOOLS/ferro-kit"
+            "$TOOLS/ferro" build "$TOOLS/ctl-source/src" -o "$TOOLS/ferro-ctl"
+          } > "$TOOLS/install.log" 2>&1 || { echo "::error::ferro-kit or ferro-ctl could not be installed from develop"; exit 1; }
+          rm -rf "$TOOLS/ctl-source"
+          "$TOOLS/ferro-kit" --version
+          "$TOOLS/ferro-ctl" --version
+      - name: Get a token for the Ferro repositories
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.FERRO_AUTOMATION_CLIENT_ID }}
+          private-key: ${{ secrets.FERRO_AUTOMATION_APP_PRIVATE_KEY }}
+          owner: Helms-AI
+      - name: Do what is due
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FERRO_AUTOMATION: run
+          BOT: ${{ steps.app.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          TOOLS="$RUNNER_TEMP/tools"
+          export PATH="$TOOLS:$PATH" FERRO_BIN="$TOOLS/ferro" FERRO_KIT_BIN="$TOOLS/ferro-kit"
+          export GIT_CONFIG_GLOBAL="$TOOLS/gitconfig"
+          if [ -n "${GH_TOKEN:-}" ]; then
+            gh auth setup-git --hostname github.com
+            ID="$(gh api "/users/${BOT}%5Bbot%5D" --jq .id)"
+            git config --global user.name "${BOT}[bot]"
+            git config --global user.email "${ID}+${BOT}[bot]@users.noreply.github.com"
+          fi
+          CODE=0
+          "$TOOLS/ferro-ctl" fleet automate --json > "$TOOLS/answer.json" 2> "$TOOLS/automate.log" || CODE=$?
+          SUMMARY="$(jq -r '
+            def counts(f): group_by(f) | map("- \(.[0] | f): \(length)") | join("\n");
+            "### Version updates\n\(.updates | counts(.action))\n\n### Releases\n\(.releases | counts(.result))"' "$TOOLS/answer.json" 2> /dev/null)" || SUMMARY="ferro-ctl gave no answer"
+          echo "$SUMMARY"
+          echo "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CODE" != 0 ]; then
+            echo "::error::Something did not work. To see what: ferro-ctl fleet automate"
+            exit 1
+          fi

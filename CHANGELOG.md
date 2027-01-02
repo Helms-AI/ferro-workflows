@@ -2,6 +2,11 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [Unreleased]
+
+### Added
+- `ferro-automation.yml` runs every hour and does the routine work in every Ferro repository: version updates, and one release pull request that is always up to date. People only commit, open pull requests and merge.
+
 ## [2.7.0] - 2027-01-02
 
 ### Added
