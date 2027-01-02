@@ -2,6 +2,17 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.0.0] - 2027-01-01
+
+### Added
+- `ferro-pipeline.yml`: one pipeline that tests, builds, signs and releases every Ferro repository for macOS, Linux and Windows, from `ferro.product.json`.
+- `templates/ferro.yml`: the one `ferro.yml` for every repository. It pins one version, and everything else comes with it.
+- Go for repositories with a `go.mod`.
+
+### Changed
+- The pipeline merges `main` back into `develop` itself, so callers need no second job.
+- The policy guard runs from the same commit as the pipeline, so callers pass no `workflows-ref`.
+
 ## [1.6.0] - 2027-01-01
 
 ### Added
