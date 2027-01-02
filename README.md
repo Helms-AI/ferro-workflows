@@ -50,6 +50,14 @@ Callers pin immutable SemVer tags (`@v1.6.0`, never force-moved floating tags) f
 | `ferro-ci-marketplace.yml` | `marketplace` | Unit tests, catalog parity, gitleaks, vendored-edit guard, release pull request (`git-cliff`) and release tag |
 | `ferro-ci-rulebook-hub.yml` | `hub` | Validates `rulebook-hub.json`, packs, rules, and locked policies |
 
+## What runs by itself (`ferro-automation.yml`)
+
+Every hour, this repository runs `ferro-ctl fleet automate` for the whole family. It opens and merges version updates, and keeps one release pull request up to date in each repository. Merging that pull request is the release.
+
+- It signs in as the GitHub App `helms-ai-ferro-automation`. The key is in the environment `automation`, which accepts only `main`.
+- It is off while the variable `FERRO_AUTOMATION_CLIENT_ID` is empty. Empty it to stop the automation.
+- Its log is public, so it shows counts and no repository names. `ferro-ctl fleet automate` on your computer shows the details.
+
 ## One pipeline for every repository (`ferro-pipeline.yml`, from v2)
 
 Each repository describes itself in `ferro.product.json`, so this `ferro.yml` is the same file everywhere. It holds the only version that a repository pins: the compiler, `ferro-kit`, Xcode, Zig and Go come with it. `templates/ferro.yml` holds the copy for each version, and `ferro-ctl update` puts it in a repository.
