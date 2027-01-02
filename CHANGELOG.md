@@ -2,6 +2,13 @@
 
 All notable changes to `Helms-AI/ferro-workflows` follow [Semantic Versioning](https://semver.org) and [Conventional Commits](https://www.conventionalcommits.org).
 
+## [2.2.0] - 2027-01-01
+
+### Added
+- .NET for repositories with a `.csproj`.
+- Signing can add sign-in credentials, such as a Google client ID, to an app that asks for them.
+- Every job has a time limit, so a stuck test stops by itself.
+
 ## [2.1.0] - 2027-01-01
 
 ### Added

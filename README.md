@@ -78,7 +78,7 @@ permissions:
 
 jobs:
   ferro:
-    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.1.0
+    uses: Helms-AI/ferro-workflows/.github/workflows/ferro-pipeline.yml@v2.2.0
     secrets: inherit
 ```
 
@@ -105,6 +105,8 @@ Only the `sign` job sees the signing key. It uses the `release` environment of t
 | `FERRO_NOTARY_KEY` | Contents of the App Store Connect API key (`.p8`) |
 | `FERRO_NOTARY_KEY_ID` | ID of that key |
 | `FERRO_NOTARY_ISSUER` | Issuer ID of that key |
+
+An app that signs in to other services can also have `FERRO_OAUTH_<SERVICE>_CLIENT_ID` and `FERRO_OAUTH_<SERVICE>_CLIENT_SECRET`, for `GOOGLE`, `ONEDRIVE`, `DROPBOX` and `BOX`. Signing puts the ones that `ferro.product.json` names into the app. Without them, the app is released without those credentials.
 
 ## Local Verification
 
