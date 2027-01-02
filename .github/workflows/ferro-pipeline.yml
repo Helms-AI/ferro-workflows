@@ -3,8 +3,10 @@ name: ferro-pipeline
 # The one pipeline for every Ferro repository. A repository describes itself in ferro.product.json,
 # so the calling ferro.yml is the same file everywhere. ferro-kit does the work, here and on a Mac.
 #
-# Every push and pull request: verify.
+# Every push and pull request: test, try on Linux and Windows, verify.
 # A push to main with a new VERSION: build, sign, inspect, publish, marketplace.
+# ferro.product.json lists the platforms. "ready" ones must pass and are released.
+# "in-progress" ones are built and tried, but never block a pull request and are never released.
 # A manual run with a preview name: the same, without the marketplace.
 on:
   workflow_call:
@@ -26,7 +28,10 @@ env:
   # One version of each tool for the whole family.
   FERRO_VERSION: "0.5.2"
   FERRO_SHA256: bd1bb454c0fdebdf4651c066c2cc9b89df9672d561aef3d0a84e5ef3afb3217e
-  FERRO_KIT_COMMIT: 41cf94ed52aea2e1b1effcf4f1c93a56b1d08be0
+  FERRO_KIT_COMMIT: e82a7aa6fcdd24bf9a83e70f74c613ddd71a8f9f
+  # Links the Linux and Windows programs.
+  ZIG_VERSION: "0.17.1"
+  ZIG_SHA256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
   CLAUDE_CODE_VERSION: "2.1.339"
 
 jobs:
@@ -53,9 +58,11 @@ jobs:
           PROFILE="$(jq -er '.profile' _caller/ferro.product.json)"
           node _workflows/scripts/workflow-policy-guard.mjs --dir _caller/.github/workflows --profile "$PROFILE" --json
 
-  verify:
-    name: verify
+  test:
+    name: test
     runs-on: macos-15
+    outputs:
+      others: ${{ steps.platforms.outputs.others }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,6 +91,48 @@ jobs:
           echo "FERRO_KIT_CACHE=$RUNNER_TEMP/ferro-kit-cache" >> "$GITHUB_ENV"
           "$TOOLS/ferro" --version
           "$TOOLS/ferro-kit" --version
+      - &platforms
+        name: List the platforms
+        id: platforms
+        run: |
+          set -euo pipefail
+          # Without a list, an app or program is for the Mac.
+          LIST="$(jq -c '
+            (.platforms // (if .app != null or ((.programs // []) | length > 0) then {"macos-arm64": "ready"} else {} end))
+            | to_entries
+            | map({platform: .key, ready: (.value == "ready"), status: .value,
+                   runner: {"linux-x86_64": "ubuntu-24.04", "linux-aarch64": "ubuntu-24.04-arm", "windows-x86_64": "windows-2025", "macos-arm64": "macos-15"}[.key]})' ferro.product.json)"
+          {
+            echo "others=$(jq -c 'map(select(.platform != "macos-arm64"))' <<< "$LIST")"
+            echo "released=$(jq -c 'map(select(.ready and .platform != "macos-arm64"))' <<< "$LIST")"
+            echo "mac=$(jq 'any(.platform == "macos-arm64" and .ready)' <<< "$LIST")"
+            echo "ready=$(jq 'any(.ready)' <<< "$LIST")"
+            echo "in_progress=$(jq 'any(.ready | not)' <<< "$LIST")"
+          } >> "$GITHUB_OUTPUT"
+          echo "CROSS=$(jq 'any(.platform != "macos-arm64")' <<< "$LIST")" >> "$GITHUB_ENV"
+      - &zig-cache
+        name: Keep the Zig download
+        if: env.CROSS == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/zig.tar.xz
+          key: zig-${{ env.ZIG_SHA256 }}
+      - &zig
+        name: Install Zig
+        if: env.CROSS == 'true'
+        run: |
+          set -euo pipefail
+          FILE="$RUNNER_TEMP/zig.tar.xz"
+          if [ ! -f "$FILE" ]; then
+            curl -fsSL --retry 3 --proto '=https' "https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-macos-$ZIG_VERSION.tar.xz" -o "$FILE"
+          fi
+          # The checksum is checked every time, so a changed cache cannot reach a release.
+          echo "$ZIG_SHA256  $FILE" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xJf "$FILE" -C "$RUNNER_TEMP/zig" --strip-components 1
+          echo "FERRO_ZIG=$RUNNER_TEMP/zig/zig" >> "$GITHUB_ENV"
+          # Zig compiles its own libraries once, which takes minutes. Pull requests reuse them with the build cache.
+          echo "ZIG_GLOBAL_CACHE_DIR=$FERRO_KIT_CACHE/zig" >> "$GITHUB_ENV"
       - name: Name the build cache
         id: cache
         run: |
@@ -112,13 +161,30 @@ jobs:
       - name: Test
         run: ferro-kit test
       - name: Build a preview, verify its versions and package it
+        if: steps.platforms.outputs.ready == 'true' || steps.platforms.outputs.in_progress != 'true'
         env:
           CONFIGURATION: ${{ github.event_name == 'pull_request' && '--debug' || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086
-          ferro-kit build --preview $CONFIGURATION --out "$RUNNER_TEMP/preview"
+          ferro-kit build --preview --platform ready $CONFIGURATION --out "$RUNNER_TEMP/preview"
           ferro-kit package --preview --out "$RUNNER_TEMP/preview"
+          tar -czf "$RUNNER_TEMP/try-ready.tar.gz" --exclude '*.app' --exclude './packages' -C "$RUNNER_TEMP/preview" .
+      - name: Build the platforms in progress
+        if: steps.platforms.outputs.in_progress == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          ferro-kit build --preview --platform in-progress --out "$RUNNER_TEMP/in-progress"
+          tar -czf "$RUNNER_TEMP/try-in-progress.tar.gz" --exclude '*.app' -C "$RUNNER_TEMP/in-progress" .
+      - name: Keep the programs for Linux and Windows
+        if: env.CROSS == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: try
+          path: ${{ runner.temp }}/try-*.tar.gz
+          if-no-files-found: warn
+          retention-days: 3
       - name: Validate the plugin
         run: |
           set -euo pipefail
@@ -134,28 +200,111 @@ jobs:
           path: ${{ env.FERRO_KIT_CACHE }}
           key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
 
+  # Starts each program on its own kind of computer.
+  try:
+    name: try ${{ matrix.target.platform }} (${{ matrix.target.status }})
+    needs: test
+    if: needs.test.outputs.others != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.test.outputs.others) }}
+    runs-on: ${{ matrix.target.runner }}
+    continue-on-error: ${{ !matrix.target.ready }}
+    env:
+      PLATFORM: ${{ matrix.target.platform }}
+      ARCHIVE: try-${{ matrix.target.status }}.tar.gz
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: try
+          path: ${{ runner.temp }}
+      - &start
+        name: Start every program
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Relative paths, because tar on Windows reads "D:" as another computer.
+          cd "$RUNNER_TEMP"
+          mkdir -p files
+          tar -xzf "$ARCHIVE" -C files
+          if [ -f files/out/build.json ]; then cd files/out; else cd files; fi
+          VERSION="$(jq -r '.version' build.json | tr -d '\r')"
+          COUNT=0
+          while IFS=$'\t' read -r NAME FILE SMOKE; do
+            COUNT=$((COUNT + 1))
+            STARTS=("./$FILE")
+            # A plugin is started through its launcher.
+            if [ "$RUNNER_OS" = Linux ] && [ -f "plugin/runtime/$NAME" ]; then STARTS+=("./plugin/runtime/$NAME"); fi
+            for START in "${STARTS[@]}"; do
+              SAID="$("$START" --version 2>&1 < /dev/null | head -5)"
+              echo "$START --version: $SAID"
+              if ! grep -qF -- "$VERSION" <<< "$SAID"; then
+                echo "::error::$START does not report $VERSION"
+                exit 1
+              fi
+            done
+            WORDS=()
+            while IFS= read -r WORD; do WORDS+=("$WORD"); done < <(jq -r '.[]' <<< "$SMOKE" | tr -d '\r')
+            if [ "${#WORDS[@]}" -gt 0 ]; then
+              echo "$FILE ${WORDS[*]}"
+              "./$FILE" "${WORDS[@]}" < /dev/null > /dev/null
+            fi
+          done < <(jq -r --arg platform "$PLATFORM" '.programs[] | select(.platform == $platform) | [.name, .path, (.smoke | tojson)] | join("\t")' build.json | tr -d '\r')
+          if [ "$COUNT" = 0 ]; then
+            echo "::error::The build holds no program for $PLATFORM"
+            exit 1
+          fi
+
+  # The ruleset requires this name. It stands for every check of a ready platform.
+  verify:
+    name: verify
+    needs: [test, try]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every ready platform
+        env:
+          TESTED: ${{ needs.test.result }}
+          TRIED: ${{ needs.try.result }}
+        run: |
+          set -euo pipefail
+          echo "test: $TESTED, try: $TRIED"
+          [ "$TESTED" = success ] || exit 1
+          # A repository for the Mac only has nothing to try.
+          [ "$TRIED" = success ] || [ "$TRIED" = skipped ]
+
   plan:
     name: plan
     needs: [workflow-policy-guard, verify]
+    # GitHub skips a job when any job above it was skipped, such as "try" for a Mac-only product.
+    # So every job from here on names the results it needs.
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      !cancelled() && needs.workflow-policy-guard.result == 'success' && needs.verify.result == 'success' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.preview != '' &&
-       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'))
+       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')))
     runs-on: ubuntu-latest
     outputs:
       kind: ${{ steps.plan.outputs.kind }}
       files: ${{ steps.plan.outputs.files }}
       plugin: ${{ steps.plan.outputs.plugin }}
+      marketplace: ${{ steps.plan.outputs.marketplace }}
+      mac: ${{ steps.platforms.outputs.mac }}
+      others: ${{ steps.platforms.outputs.released }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - *platforms
       - name: Decide what to publish
         id: plan
         env:
           EVENT: ${{ github.event_name }}
+          # Without a ready platform, a release has notes but no files.
+          FILES: ${{ steps.platforms.outputs.ready }}
         run: |
           set -euo pipefail
           VERSION="$(tr -d '[:space:]' < VERSION)"
@@ -166,12 +315,18 @@ jobs:
             KIND=none
             echo "v$VERSION is already released. Change VERSION to release again."
           fi
-          FILES="$(jq -r '((.programs // []) | length > 0) or (.app != null)' ferro.product.json)"
           if [ "$KIND" = preview ] && [ "$FILES" != true ]; then
-            echo "::error::This repository has no app or program to preview"
+            echo "::error::This repository has no ready platform to preview"
             exit 1
           fi
+          # Plugins for Ferro users go to ferro-marketplace. Only these two can be chosen.
+          MARKETPLACE="$(jq -r '.marketplace // "ferro-marketplace"' ferro.product.json)"
+          case "$MARKETPLACE" in
+            ferro-marketplace | marketplace) ;;
+            *) echo "::error::marketplace must be ferro-marketplace or marketplace, not $MARKETPLACE"; exit 1 ;;
+          esac
           {
+            echo "marketplace=$MARKETPLACE"
             echo "kind=$KIND"
             echo "files=$FILES"
             echo "plugin=$(jq -r '.plugin // ""' ferro.product.json)"
@@ -181,7 +336,7 @@ jobs:
   build:
     name: build
     needs: plan
-    if: needs.plan.outputs.kind != 'none' && needs.plan.outputs.files == 'true'
+    if: "!cancelled() && needs.plan.result == 'success' && needs.plan.outputs.kind != 'none' && needs.plan.outputs.files == 'true'"
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -190,14 +345,18 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - *tools
+      - *platforms
+      - *zig-cache
+      - *zig
       - name: Build from nothing
         env:
+          MAC: ${{ needs.plan.outputs.mac }}
           KIND: ${{ needs.plan.outputs.kind }}
           PREVIEW: ${{ github.event.inputs.preview }}
           BRANCH: ${{ github.event.inputs.branch }}
         run: |
           set -euo pipefail
-          OPTIONS=(--out "$RUNNER_TEMP/out")
+          OPTIONS=(--platform ready --out "$RUNNER_TEMP/out")
           if [ "$KIND" = preview ]; then
             OPTIONS+=(--name "$PREVIEW")
             if [ -n "$BRANCH" ]; then OPTIONS+=(--branch "$BRANCH"); fi
@@ -208,11 +367,13 @@ jobs:
             echo "::error::A release must come from a clean commit on main, but this build is $BUILT"
             exit 1
           fi
-          tar -czf "$RUNNER_TEMP/unsigned.tar.gz" -C "$RUNNER_TEMP" out
+          # Apple signs Mac files only. Without one, these files are already finished.
+          if [ "$MAC" != true ]; then ferro-kit package --out "$RUNNER_TEMP/out"; fi
+          tar -czf "$RUNNER_TEMP/files.tar.gz" -C "$RUNNER_TEMP" out
       - uses: actions/upload-artifact@v4
         with:
-          name: unsigned
-          path: ${{ runner.temp }}/unsigned.tar.gz
+          name: ${{ needs.plan.outputs.mac == 'true' && 'unsigned' || 'finished' }}
+          path: ${{ runner.temp }}/files.tar.gz
           if-no-files-found: error
           retention-days: 3
 
@@ -220,6 +381,7 @@ jobs:
   sign:
     name: sign
     needs: [plan, build]
+    if: "!cancelled() && needs.build.result == 'success' && needs.plan.outputs.mac == 'true'"
     runs-on: macos-15
     environment: release
     steps:
@@ -265,15 +427,15 @@ jobs:
             echo "::error::FERRO_SIGNING_CERTIFICATE holds no valid Developer ID Application certificate"
             exit 1
           fi
-          tar -xzf "$RUNNER_TEMP/unsigned.tar.gz" -C "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/files.tar.gz" -C "$RUNNER_TEMP"
           OPTIONS=(--out "$RUNNER_TEMP/out" --identity "$IDENTITY" --notary-key "$KEYS/notary.p8" --notary-key-id "$FERRO_NOTARY_KEY_ID" --notary-issuer "$FERRO_NOTARY_ISSUER")
           ferro-kit sign "${OPTIONS[@]}"
           ferro-kit package "${OPTIONS[@]}"
-          tar -czf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP" out
+          tar -czf "$RUNNER_TEMP/files.tar.gz" -C "$RUNNER_TEMP" out
       - uses: actions/upload-artifact@v4
         with:
-          name: signed
-          path: ${{ runner.temp }}/signed.tar.gz
+          name: finished
+          path: ${{ runner.temp }}/files.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -281,6 +443,7 @@ jobs:
   inspect:
     name: inspect
     needs: [plan, sign]
+    if: "!cancelled() && needs.sign.result == 'success'"
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -290,12 +453,12 @@ jobs:
       - *tools
       - uses: actions/download-artifact@v4
         with:
-          name: signed
+          name: finished
           path: ${{ runner.temp }}
       - name: Check versions, signatures and checksums
         run: |
           set -euo pipefail
-          tar -xzf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/files.tar.gz" -C "$RUNNER_TEMP"
           ferro-kit verify --out "$RUNNER_TEMP/out"
           cd "$RUNNER_TEMP/out/packages"
           shasum -a 256 -c SHA256SUMS.txt
@@ -312,13 +475,35 @@ jobs:
             hdiutil detach -quiet "$MOUNT"
           done
 
+  # The same check for the finished Linux and Windows files.
+  inspect-others:
+    name: inspect ${{ matrix.target.platform }}
+    needs: [plan, build, sign]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.plan.outputs.others != '[]' &&
+      (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    strategy:
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.others) }}
+    runs-on: ${{ matrix.target.runner }}
+    env:
+      PLATFORM: ${{ matrix.target.platform }}
+      ARCHIVE: files.tar.gz
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: finished
+          path: ${{ runner.temp }}
+      - *start
+
   publish:
     name: publish
-    needs: [plan, build, sign, inspect]
-    # A library has no files, so build, sign and inspect are skipped for it.
+    needs: [plan, build, sign, inspect, inspect-others]
+    # A library has no files, and some products have no Mac app, so skipped jobs are fine here. Failed ones are not.
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.kind != 'none' &&
-      (needs.inspect.result == 'success' || needs.plan.outputs.files == 'false')
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      (needs.build.result == 'success' || needs.plan.outputs.files != 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -334,7 +519,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: needs.plan.outputs.files == 'true'
         with:
-          name: signed
+          name: finished
           path: ${{ runner.temp }}
       - name: Publish the GitHub Release
         env:
@@ -351,7 +536,7 @@ jobs:
           OPTIONS=()
           PACKAGES=()
           if [ "$FILES" = true ]; then
-            tar -xzf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP"
+            tar -xzf "$RUNNER_TEMP/files.tar.gz" -C "$RUNNER_TEMP"
             PACKAGES=("$RUNNER_TEMP"/out/packages/*)
           fi
           if [ "$KIND" = preview ]; then
@@ -391,11 +576,11 @@ jobs:
     if: needs.plan.outputs.kind == 'release' && needs.plan.outputs.plugin != '' && needs.plan.outputs.files == 'true' && !cancelled() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     env:
-      MARKETPLACE: Helms-AI/ferro-marketplace
+      MARKETPLACE: Helms-AI/${{ needs.plan.outputs.marketplace }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: signed
+          name: finished
           path: ${{ runner.temp }}
       - name: Get a short-lived marketplace token
         id: app
@@ -404,7 +589,7 @@ jobs:
           client-id: Iv23liEkKfttVocqufEl
           private-key: ${{ secrets.HELMS_MARKETPLACE_APP_PRIVATE_KEY }}
           owner: Helms-AI
-          repositories: ferro-marketplace
+          repositories: ${{ needs.plan.outputs.marketplace }}
           permission-contents: write
           permission-pull-requests: write
       - uses: actions/checkout@v4
@@ -421,7 +606,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           set -euo pipefail
-          tar -xzf "$RUNNER_TEMP/signed.tar.gz" -C "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/files.tar.gz" -C "$RUNNER_TEMP"
           SOURCE="$RUNNER_TEMP/out/plugin"
           PLAN="$(node _marketplace/scripts/vendor.mjs plan --source "$SOURCE" --marketplace _marketplace)"
           value() { printf '%s\n' "$PLAN" | sed -n "s/^$1=//p"; }
@@ -446,7 +631,7 @@ jobs:
           node scripts/vendor.mjs vendor --source "$SOURCE" --marketplace . --sha "$GITHUB_SHA" --skip-build
           git add -A
           TITLE="$(value type): deploy $NAME $VERSION"
-          BODY="Adds $NAME $VERSION (was ${PREVIOUS:-nothing}) from $GITHUB_REPOSITORY@${GITHUB_SHA::7}. These are the same signed files as in the GitHub Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          BODY="Adds $NAME $VERSION (was ${PREVIOUS:-nothing}) from $GITHUB_REPOSITORY@${GITHUB_SHA::7}. These are the same files as in the GitHub Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
           git commit -q -m "$TITLE" -m "$BODY"
           # A branch without a pull request is left from a run that stopped here.
           git push -q --force-with-lease origin "$BRANCH"

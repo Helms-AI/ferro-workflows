@@ -18,7 +18,9 @@ function job(name) {
 
 /** @param {string} step @returns {string} */
 function script(step) {
-  const from = pipeline.indexOf("run: |\n", pipeline.indexOf(`- name: ${step}\n`)) + 7;
+  const at = pipeline.indexOf(` name: ${step}\n`);
+  assert.ok(at > 0, `no step ${step}`);
+  const from = pipeline.indexOf("run: |\n", at) + 7;
   const lines = [];
   for (const line of pipeline.slice(from).split("\n")) {
     if (line !== "" && !line.startsWith("          ")) break;
@@ -52,7 +54,7 @@ function publish(dir, env) {
   mkdirSync(join(temp, "out/packages"), { recursive: true });
   writeFileSync(join(temp, "out/packages/app.dmg"), "x");
   writeFileSync(join(temp, "out/build.json"), JSON.stringify({ name: "Demo Scan Preview", command: "demo-scan-preview", branch: "feat/scan", version: "1.3.0-preview.scan.4+gabc", commit: git(dir, "rev-parse", "--short=7", "HEAD") }));
-  execFileSync("tar", ["-czf", join(temp, "signed.tar.gz"), "-C", temp, "out"]);
+  execFileSync("tar", ["-czf", join(temp, "files.tar.gz"), "-C", temp, "out"]);
   writeFileSync(join(bin, "gh"), '#!/bin/sh\necho "$*" >> "$GH_LOG"\n[ "$2" = view ] && { [ -n "$GH_STATE" ] && echo "$GH_STATE" || exit 1; }\nexit 0\n');
   chmodSync(join(bin, "gh"), 0o755);
   const log = join(dir, "gh.log");
@@ -92,28 +94,90 @@ test("the old architect program is not downloaded", () => {
 });
 
 test("only the sign job sees the signing key, and it waits for approval", () => {
-  for (const name of ["workflow-policy-guard", "verify", "plan", "build", "inspect"]) assert.doesNotMatch(job(name), /secrets\./, name);
+  for (const name of ["workflow-policy-guard", "test", "try", "verify", "plan", "build", "inspect", "inspect-others"]) assert.doesNotMatch(job(name), /secrets\./, name);
   for (const name of ["publish", "marketplace"]) assert.doesNotMatch(job(name), /FERRO_(SIGNING|NOTARY)/, name);
   assert.match(job("sign"), /^ {4}environment: release$/m);
   assert.doesNotMatch(job("sign"), /ferro-kit (build|test|verify)/);
 });
 
+/** Runs one step and returns what it wrote to GITHUB_OUTPUT. @param {string} step @param {string} dir @param {Record<string, string>} env */
+function outputs(step, dir, env) {
+  const out = join(dir, "output");
+  writeFileSync(out, "");
+  const run = spawnSync("bash", ["-c", script(step)], { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: out, GITHUB_ENV: join(dir, "env"), ...env } });
+  const lines = readFileSync(out, "utf8").trim().split("\n").filter(Boolean);
+  return { status: run.status, log: run.stdout + run.stderr, values: Object.fromEntries(lines.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
+}
+
 test("the plan releases a new version once, and a library without files", (t) => {
-  /** @param {string} dir @param {string} event */
-  const plan = (dir, event) => {
-    const out = join(dir, "output");
-    writeFileSync(out, "");
-    const run = spawnSync("bash", ["-c", script("Decide what to publish")], { cwd: dir, encoding: "utf8", env: { ...process.env, EVENT: event, GITHUB_OUTPUT: out } });
-    return { status: run.status, output: readFileSync(out, "utf8") };
-  };
+  /** @param {string} dir @param {string} event @param {string} files */
+  const plan = (dir, event, files) => outputs("Decide what to publish", dir, { EVENT: event, FILES: files });
   const app = repository(t, { app: {}, programs: [], plugin: "plugin" });
-  assert.equal(plan(app, "push").output, "kind=release\nfiles=true\nplugin=plugin\n");
-  assert.match(plan(app, "workflow_dispatch").output, /kind=preview/);
+  assert.deepEqual(plan(app, "push", "true").values, { marketplace: "ferro-marketplace", kind: "release", files: "true", plugin: "plugin" });
+  assert.equal(plan(app, "workflow_dispatch", "true").values.kind, "preview");
   git(app, "tag", "v1.2.0");
-  assert.match(plan(app, "push").output, /kind=none/);
+  assert.equal(plan(app, "push", "true").values.kind, "none");
   const library = repository(t, {});
-  assert.equal(plan(library, "push").output, "kind=release\nfiles=false\nplugin=\n");
-  assert.equal(plan(library, "workflow_dispatch").status, 1);
+  assert.deepEqual(plan(library, "push", "false").values, { marketplace: "ferro-marketplace", kind: "release", files: "false", plugin: "" });
+  assert.equal(plan(library, "workflow_dispatch", "false").status, 1);
+  assert.equal(plan(repository(t, { marketplace: "marketplace" }), "push", "true").values.marketplace, "marketplace");
+  assert.equal(plan(repository(t, { marketplace: "someone/else" }), "push", "true").status, 1);
+});
+
+test("only ready platforms are released, and the others are still tried", (t) => {
+  /** @param {Record<string, unknown>} product */
+  const list = (product) => {
+    const { values, log } = outputs("List the platforms", repository(t, product), {});
+    const names = (/** @type {string | undefined} */ json) => JSON.parse(json ?? log).map((/** @type {{platform: string}} */ one) => one.platform);
+    return { mac: values.mac, ready: values.ready, later: values.in_progress, others: names(values.others), released: names(values.released) };
+  };
+  assert.deepEqual(list({ programs: [{}], platforms: { "macos-arm64": "ready", "linux-x86_64": "ready", "windows-x86_64": "in-progress" } }),
+    { mac: "true", ready: "true", later: "true", others: ["linux-x86_64", "windows-x86_64"], released: ["linux-x86_64"] });
+  assert.deepEqual(list({ app: {} }), { mac: "true", ready: "true", later: "false", others: [], released: [] });
+  assert.deepEqual(list({ programs: [{}], platforms: { "linux-aarch64": "ready" } }), { mac: "false", ready: "true", later: "false", others: ["linux-aarch64"], released: ["linux-aarch64"] });
+  assert.deepEqual(list({}), { mac: "false", ready: "false", later: "false", others: [], released: [] });
+});
+
+test("a program must start on its platform and report the version", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ferro-start-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  /** @param {string} body @param {string[]} smoke @param {string} platform */
+  const start = (body, smoke = [], platform = "linux-x86_64") => {
+    const files = join(dir, "build");
+    rmSync(files, { recursive: true, force: true });
+    rmSync(join(dir, "files"), { recursive: true, force: true });
+    mkdirSync(join(files, "plugin/runtime"), { recursive: true });
+    for (const name of ["demo", "demo-linux-x86_64"]) writeFileSync(join(files, "plugin/runtime", name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    writeFileSync(join(files, "build.json"), JSON.stringify({ version: "1.2.0", programs: [{ name: "demo", platform: "linux-x86_64", path: "plugin/runtime/demo-linux-x86_64", smoke }] }));
+    execFileSync("tar", ["-czf", join(dir, "try.tar.gz"), "-C", files, "."]);
+    const run = spawnSync("bash", ["-c", script("Start every program")], { encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir, RUNNER_OS: "Linux", ARCHIVE: "try.tar.gz", PLATFORM: platform } });
+    return { status: run.status, output: run.stdout + run.stderr };
+  };
+  const good = start('[ "$1" = --version ] && echo "demo 1.2.0"; [ "$1" != broken ]', ["status", "a b"]);
+  assert.equal(good.status, 0, good.output);
+  assert.match(good.output, /runtime\/demo --version: demo 1\.2\.0/);
+  assert.match(start("echo demo 1.1.0").output, /does not report 1\.2\.0/);
+  assert.notEqual(start('[ "$1" = --version ] && echo "demo 1.2.0"; [ "$1" != broken ]', ["broken"]).status, 0);
+  assert.match(start("echo 1.2.0", [], "windows-x86_64").output, /holds no program for windows-x86_64/);
+});
+
+test("verify stands for every ready platform", () => {
+  const verify = (/** @type {string} */ TESTED, /** @type {string} */ TRIED) => spawnSync("bash", ["-c", script("Require every ready platform")], { env: { ...process.env, TESTED, TRIED } }).status === 0;
+  assert.ok(verify("success", "success") && verify("success", "skipped"));
+  assert.ok(!verify("failure", "skipped") && !verify("success", "failure") && !verify("success", "cancelled") && !verify("cancelled", "skipped"));
+  assert.match(job("verify"), /^ {4}if: always\(\)$/m);
+  assert.match(job("try"), /continue-on-error: \$\{\{ !matrix\.target\.ready \}\}/);
+});
+
+test("a skipped job above never skips a release job by accident", () => {
+  for (const name of ["plan", "build", "sign", "inspect", "inspect-others", "publish", "marketplace"]) assert.match(job(name), /!cancelled\(\)/, name);
+  assert.match(job("publish"), /!contains\(needs\.\*\.result, 'failure'\)/);
+});
+
+test("a release builds ready platforms only, and Zig is checked every time", () => {
+  assert.match(job("build"), /OPTIONS=\(--platform ready /);
+  assert.match(pipeline, /ZIG_SHA256: [0-9a-f]{64}$/m);
+  assert.match(script("Install Zig"), /\$ZIG_SHA256 {2}\$FILE" \| shasum -a 256 -c -/);
 });
 
 test("a release starts as a draft and becomes public last", (t) => {
