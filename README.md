@@ -116,7 +116,7 @@ Only the `sign` job sees the signing key. It uses the `release` environment of t
 | `FERRO_NOTARY_KEY_ID` | ID of that key |
 | `FERRO_NOTARY_ISSUER` | Issuer ID of that key |
 
-A repository can build against a private sibling. Give the marketplace GitHub App access to that sibling, and give the calling repository the organization secret `HELMS_MARKETPLACE_APP_PRIVATE_KEY`. A separate job then reads the sibling with a short-lived, read-only token. It runs no project code, and the other jobs get only the files. This works in private repositories only. Name the sibling with a version tag in `ferro.product.json`.
+A repository can build against a private sibling. Give the marketplace GitHub App access to that sibling, and give the calling repository the organization secret `HELMS_MARKETPLACE_APP_PRIVATE_KEY`. A separate job then reads the sibling with a short-lived, read-only token. It runs no project code, and the other jobs get only the files. This works in private repositories only. Name the sibling with a version tag in `ferro.product.json`. Anyone who can push to the calling repository can read every repository that the app can, so give the app as few as possible.
 
 GitHub offers required reviewers for private repositories only on its Enterprise plan. In a private repository on another plan, let only `main` use the `release` environment. Merging to `main` is then the approval.
 

@@ -76,17 +76,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # "test" uses the branch that started the run, and "build" the branch of the preview. Each can name other siblings.
+      - uses: actions/checkout@v4
+        if: github.event.inputs.branch != ''
+        with:
+          ref: ${{ github.event.inputs.branch }}
+          path: preview
+          persist-credentials: false
       - name: Find private siblings
         id: find
         run: |
           set -euo pipefail
+          FILES=(ferro.product.json)
+          if [ -f preview/ferro.product.json ]; then FILES+=(preview/ferro.product.json); fi
           PRIVATE=""
           while IFS= read -r REPOSITORY; do
             # Without an account, GitHub shows only public repositories.
             if ! GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote --exit-code "https://github.com/$REPOSITORY.git" HEAD > /dev/null 2>&1; then
               PRIVATE="$PRIVATE${PRIVATE:+,}${REPOSITORY#Helms-AI/}"
             fi
-          done < <(jq -r '.siblings // [] | .[] | split("@")[0]' ferro.product.json)
+          done < <(jq -r '.siblings // [] | .[] | split("@")[0]' "${FILES[@]}" | sort -u)
           echo "private=$PRIVATE" >> "$GITHUB_OUTPUT"
       - name: Get a short-lived token that can only read them
         id: app
@@ -110,9 +119,12 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $BASIC"
           mkdir -p "$RUNNER_TEMP/cache/siblings"
-          IFS=',' read -ra NAMES <<< "$PRIVATE"
-          for NAME in "${NAMES[@]}"; do
-            SIBLING="$(jq -r --arg name "Helms-AI/$NAME" '.siblings[] | select(split("@")[0] == $name)' ferro.product.json)"
+          FILES=(ferro.product.json)
+          if [ -f preview/ferro.product.json ]; then FILES+=(preview/ferro.product.json); fi
+          while IFS= read -r SIBLING; do
+            NAME="${SIBLING%@*}"
+            NAME="${NAME#Helms-AI/}"
+            case ",$PRIVATE," in *",$NAME,"*) ;; *) continue ;; esac
             REF="${SIBLING#*@}"
             # A copy of a branch is refreshed for each build, and the build has no access.
             if ! [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -125,7 +137,7 @@ jobs:
             git -C "$FOLDER" fetch -q --depth 1 "https://github.com/Helms-AI/$NAME.git" "refs/tags/$REF"
             git -C "$FOLDER" checkout -q --detach FETCH_HEAD
             touch "$FOLDER/.git/ferro-kit-ready"
-          done
+          done < <(jq -r '.siblings // [] | .[]' "${FILES[@]}" | sort -u)
           tar -czf "$RUNNER_TEMP/siblings.tar.gz" -C "$RUNNER_TEMP/cache" siblings
       - uses: actions/upload-artifact@v4
         if: steps.find.outputs.private != ''

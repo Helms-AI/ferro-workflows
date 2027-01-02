@@ -317,9 +317,10 @@ test('signing passes the full certificate name, which ends in the team', () => {
   assert.equal(execFileSync('sh', ['-c', filter], { input: listed, encoding: 'utf8' }), 'Developer ID Application: Example (ABCDE12345)\n');
 });
 
-/** Runs one step of the siblings job with a stand-in for git. @param {import("node:test").TestContext} t @param {string} step @param {Record<string, string>} env @param {string} [ref] */
-function siblings(t, step, env, ref = "v1.0.0") {
+/** Runs one step of the siblings job with a stand-in for git. @param {import("node:test").TestContext} t @param {string} step @param {Record<string, string>} env @param {string} [ref] @param {(dir: string) => void} [prepare] */
+function siblings(t, step, env, ref = "v1.0.0", prepare = () => {}) {
   const dir = repository(t, { siblings: ["Helms-AI/ferro-ui@v0.7.3", `Helms-AI/ferro-secret@${ref}`] });
+  prepare(dir);
   const bin = join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "git"), '#!/bin/sh\necho "$* [$GIT_CONFIG_KEY_0]" >> "$GIT_LOG"\ncase "$*" in *ls-remote*ferro-secret*) exit 128 ;; "init -q "*) mkdir -p "$3/.git" ;; esac\nexit 0\n');
@@ -341,6 +342,20 @@ test("a private sibling lands where ferro-kit looks for a finished copy", (t) =>
   assert.match(found.git, /fetch -q --depth 1 https:\/\/github\.com\/Helms-AI\/ferro-secret\.git refs\/tags\/v1\.0\.0/);
   assert.doesNotMatch(found.git, /ferro-ui/);
   assert.match(execFileSync("tar", ["-tzf", join(found.dir, "siblings.tar.gz")], { encoding: "utf8" }), /^siblings\/Helms-AI-ferro-secret@v1\.0\.0\/ferro-secret\/\.git\/ferro-kit-ready$/m);
+});
+
+test("a preview of another branch gets the private siblings of both branches", (t) => {
+  /** @param {string} dir */
+  const preview = (dir) => {
+    mkdirSync(join(dir, "preview"));
+    writeFileSync(join(dir, "preview/ferro.product.json"), JSON.stringify({ siblings: ["Helms-AI/ferro-secret@v1.1.0", "Helms-AI/ferro-ui@v0.7.3"] }));
+  };
+  assert.deepEqual(siblings(t, "Find private siblings", {}, "v1.0.0", preview).values, { private: "ferro-secret" });
+  const found = siblings(t, "Fetch private siblings", { TOKEN: "t0ken", PRIVATE: "ferro-secret" }, "v1.0.0", preview);
+  assert.equal(found.status, 0, found.log);
+  for (const tag of ["v1.0.0", "v1.1.0"]) assert.ok(found.git.includes(`refs/tags/${tag} `), tag);
+  assert.doesNotMatch(found.git, /ferro-ui/);
+  assert.match(job("siblings"), /ref: \$\{\{ github\.event\.inputs\.branch \}\}\n {10}path: preview/);
 });
 
 test("a private sibling needs a version tag", (t) => {
